@@ -1,0 +1,337 @@
+#include "peer_manager.hpp"
+#include "util/misc.hpp"
+#include "util/networking.hpp"
+
+// C++ Standard Library
+#include <cstdint>
+
+// Unix Specification
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+using namespace std;
+
+namespace peer_to_peer
+{
+    ///
+    PeerManager::PeerManager() :
+        listen_port(0),
+        listen_sockfd(-1),
+        ip_index_mappings(map<string, int>()),
+        next_peer_index(atomic<int>(0)),
+        peer_listener(nullptr),
+        killswitch(atomic<bool>(false)),
+        listen_killswitch(atomic<bool>(false)),
+        max_peer_count(DEFAULT_MAX_PEER_COUNT),
+        peer_manage_rate(DEFAULT_PEER_MANAGE_DELAY)
+    {
+        this -> connected_peers = new optional<peer_connection>[DEFAULT_MAX_PEER_COUNT];
+        this -> peer_connection_manager = new thread(&PeerManager::manage_peer_connections, this);
+    }
+
+    ///
+    PeerManager::PeerManager(size_t max_peer_count, loop_rate_t peer_manage_rate) :
+        listen_port(0),
+        listen_sockfd(-1),
+        ip_index_mappings(map<string, int>()),
+        next_peer_index(atomic<int>(0)),
+        peer_listener(nullptr),
+        killswitch(atomic<bool>(false)),
+        listen_killswitch(atomic<bool>(false)),
+        max_peer_count(max_peer_count),
+        peer_manage_rate(peer_manage_rate)
+    {
+        this -> connected_peers = new optional<peer_connection>[max_peer_count];
+        this -> peer_connection_manager = new thread(&PeerManager::manage_peer_connections, this);
+    }
+
+    ///
+    PeerManager::~PeerManager()
+    {
+        this -> killswitch.store(true);
+
+        if(this -> peer_listener != nullptr)
+            this -> stop_listening();
+
+        // Wait for all peer connections to be terminated before destroying the management thread
+        wait_and_dispose_thread(this -> peer_connection_manager);
+
+        this -> killswitch.store(false);
+
+        delete[] this -> connected_peers;
+    }
+
+    ///
+    void PeerManager::manage_peer_connections()
+    {
+        _debug_print("Peer management thread activated.");
+
+        mutex guardian;
+        bool foundActiveConnection = true;
+
+        // Ensure that no more active connections need to be handled before shutting this thread off
+        while(!(this -> killswitch.load()) || foundActiveConnection)
+        {
+            this_thread::sleep_for(this -> peer_manage_rate);
+
+            foundActiveConnection = false;
+            for(int i = 0; i < this -> max_peer_count; i ++)
+            {
+                if(connected_peers[i].has_value())
+                {
+                    foundActiveConnection = true;
+
+                    peer_connection connection = connected_peers[i].value();
+                    PeerWorker* peer_worker = connection.worker;
+
+                    if(this -> killswitch.load())
+                    {
+                        peer_worker -> signal_to_stop();
+                        peer_worker -> wait_for_completion();
+                    }
+
+                    if(peer_worker -> is_complete())
+                    {
+                        // Guard against main thread/peer threads manipulating peer slots/data
+                        guardian.lock();
+                        
+                        ip_index_mappings.erase(peer_worker -> peer_address);
+
+                        // Delete peer connection data and free slot
+                        // Use mutex to prevent access from main thread
+                        
+                        _debug_print("Clearing peer data for slot " + to_string(i) + ".");
+                        delete peer_worker;
+                        peer_worker = nullptr;
+                        connection.worker = nullptr;
+                        connected_peers[i] = nullopt;
+
+                        // Update next peer slot if a lower one is available
+                        if(next_peer_index.load() > i)
+                            next_peer_index.store(i);
+
+                        guardian.unlock();
+                    }
+                }
+                else
+                {
+                    // Update next peer slot if a lower one is available
+                    if(next_peer_index.load() > i)
+                        next_peer_index.store(i);
+                }
+            }
+        }
+
+        _debug_print("Peer management thread ended.");
+    }
+
+    ///
+    bool PeerManager::try_open_listen_socket(uint16_t listen_port)
+    {
+        if(this -> listen_sockfd >= 0)
+            return true;
+
+        _debug_print("Attempting to open peer manager listening socket...");
+
+        /* Adapted from SomeoneElsHere's tracker.cpp */
+
+        addrinfo* addrList = make_connection_list(listen_port); 
+
+        for(addrinfo* addr = addrList; addr; addr = addrList->ai_next)
+        {
+            // try the socket
+            this -> listen_sockfd = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
+            if(this -> listen_sockfd < 0) continue;
+        
+            // get around the "bind address already in use"
+            int optval = 1;
+            int sockoptsuccess = setsockopt(this -> listen_sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+            if(sockoptsuccess < 0)
+            {
+                _debug_print("An error occurred while opening a socket for this peer manager: " + to_string(errno));
+                return false;
+            }
+            //setsockopt(this -> tracker_socket_fd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+
+            // try the bind
+            int bind_status = bind(this -> listen_sockfd, addr->ai_addr, addr->ai_addrlen);
+            if (bind_status >= 0) // success, save and stop going through the list
+            {
+                _debug_print("Successfully open peer manager listening socket.");
+                freeaddrinfo(addrList);
+                this -> listen_port = listen_port;
+                return true;
+            }
+            close(this -> listen_sockfd); // failure, clean the socket and continue
+        } // end for(...)
+
+        this -> listen_sockfd = -1;
+        _debug_print("Failed to find a suitable peer manager listening socket.");
+        return false;
+    }
+
+    ///
+    void PeerManager::listen_for_peers(LISTEN_ERROR_HANDLER on_error, loop_rate_t listen_rate)
+    {
+        int p = listen(this -> listen_sockfd, 5); // listen for max 5 clients in que. This prepares the FD to accept after connect from peer
+        if (p == -1)
+        {
+            on_error(errno, true);
+            return;
+        }
+
+        _debug_print("Listening for peers...");
+        while(!(this -> listen_killswitch.load()))
+        {
+            /* Adapted from SomeoneElsHere's tracker.cpp */
+            this_thread::sleep_for(listen_rate);
+
+            // Max peer connection count has been hit, wait until a slot frees up to continue accepting connections
+            if(this -> next_peer_index.load() == this -> max_peer_count)
+                continue;
+
+            fd_set fds;
+            FD_ZERO(&fds);
+            FD_SET(this -> listen_sockfd, &fds);
+
+            //timeout (needed or select will stall)
+            struct timeval tm;
+            tm.tv_usec = 100;
+            tm.tv_sec = 0;
+
+            int sel = select(this -> listen_sockfd + 1,&fds, NULL,NULL,&tm); //put timeout in final para
+            if(sel <= 0)
+            {
+                continue;
+            }
+
+            in_addr addr;
+            addr.s_addr = INADDR_ANY;
+
+            sockaddr_in sockaddr_client; //where the addr of an IP from a client is stored
+            sockaddr_client.sin_family = AF_INET;
+            sockaddr_client.sin_addr = addr;
+            sockaddr_client.sin_port = this -> listen_port;
+
+            int errcode = 0;
+            _debug_print("Received peer connection attempt from " + ip_addr_str(sockaddr_client) + "!");
+            if(this -> try_open_peer_connection(sockaddr_client, &errcode))
+            {
+                continue;
+            }
+
+            on_error(errcode, false);
+        }
+
+        // Killswitch activated; no need to continue listening
+        _debug_print("Stopped listening for peers.");
+    }
+
+    ///
+    bool PeerManager::try_listen_for_peers(uint16_t listen_port, LISTEN_ERROR_HANDLER on_error)
+        { return this -> try_listen_for_peers(listen_port, on_error, DEFAULT_PEER_LISTEN_DELAY); }
+
+    ///
+    bool PeerManager::try_listen_for_peers(uint16_t listen_port, LISTEN_ERROR_HANDLER on_error, loop_rate_t listen_rate)
+    {
+        if(!(this -> try_open_listen_socket(listen_port)))
+            return false;
+
+        if(this -> peer_listener != nullptr)
+        {
+            _debug_print("Peer listener is already running.");
+            return false;
+        }
+
+        this -> peer_listener = new thread(&PeerManager::listen_for_peers, this, on_error, listen_rate);
+        this -> peer_listener -> detach();
+        return true;
+    }
+
+    ///
+    bool PeerManager::is_listening() { return this -> peer_listener != nullptr; }
+
+    ///
+    bool PeerManager::try_open_peer_connection(sockaddr_in peer_ipv4, int* error_code)
+    {
+        if(this -> next_peer_index.load() == this -> max_peer_count)
+            return false;
+
+        socklen_t sockklen;
+        sockklen = 4;
+
+        int peer_fd = accept(
+            this -> listen_sockfd,
+            (struct sockaddr*)&peer_ipv4,
+            &sockklen
+        ); // accept any addr
+        
+        if(!check_for_error(peer_fd < 0, error_code))
+            return false;    
+
+        mutex slot_guard;
+        slot_guard.lock();
+        int peer_index = next_peer_index.load();
+        PeerWorker* peer_worker = this -> create_new_worker(peer_fd, peer_ipv4);
+        if(peer_worker == nullptr)
+        {
+            slot_guard.unlock();
+            shutdown(peer_fd, SHUT_RDWR);
+            return false;
+        }
+
+        optional<peer_connection> new_connection = peer_connection{
+            peer_worker,
+            peer_index
+        };
+
+        if(this -> ip_index_mappings.find(peer_worker -> peer_address) == ip_index_mappings.end()) //does the IP already exist?
+        {
+            ip_index_mappings[peer_worker -> peer_address] = peer_fd; //if not, create new handle for IP
+        }
+
+        this -> connected_peers[peer_index] = new_connection;
+        
+        new_connection -> DEBUG_peerarray_index = peer_index;
+        _debug_print("Opened peer connection on slot " + to_string(peer_index) + ".");
+
+        // Find the next available slot for a peer connection
+        do
+        {
+            peer_index ++;
+        }
+        while(this -> connected_peers[peer_index].has_value());
+        this -> next_peer_index.store(peer_index);
+
+        slot_guard.unlock();
+        return true;
+    }
+
+    ///
+    void PeerManager::stop_listening()
+    {
+        if(this -> listen_sockfd < 0)
+            return;
+
+        _debug_print("Closing listening thread...");
+        this -> listen_killswitch.store(true);
+            
+        // Wait for peer listening thread to close
+        wait_and_dispose_thread(this -> peer_listener);
+
+        close(this -> listen_sockfd);
+        this -> listen_sockfd = -1;
+        this -> listen_port = 0;
+
+        this -> listen_killswitch.store(false);
+        _debug_print("Listening thread closed.");
+    }
+
+    ///
+    PeerWorker* PeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
+    {
+        return nullptr;
+    }
+}

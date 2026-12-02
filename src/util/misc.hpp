@@ -3,18 +3,17 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <chrono>
 
 using namespace std;
+using namespace std::chrono;
 
 namespace peer_to_peer
 {
     /**
-     * A function that is called if an error code is returned from a networking function
-     * @param error_code The error code that was encountered
-     * @param fatal Whether the error resulted in the calling thread/method's termination
-     * @param context_str An optional string that describes the context the error occurred in
+     * A duration of time used for thread loops
      */
-    typedef void (*NET_ERROR_HANDLER)(int error_code, bool fatal, optional<string> context_str);
+    typedef duration<long, ratio<1, 1000>> loop_rate_t;
 
     /**
      * If the DEBUG_PRINT macro is set, prints a string to the standard output.

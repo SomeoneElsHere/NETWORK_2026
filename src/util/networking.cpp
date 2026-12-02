@@ -9,6 +9,20 @@ using namespace std;
 namespace peer_to_peer
 {
     ///
+    string ip_addr_str(const sockaddr_in& peer_ipv4)
+    {
+        char ipaddr[INET_ADDRSTRLEN];
+        inet_ntop(
+            AF_INET,
+            &(peer_ipv4.sin_addr),
+            ipaddr,
+            INET_ADDRSTRLEN
+        ); //get ip as char*
+
+        return string(ipaddr);
+    }
+
+    ///
     bool try_receive_string(int sockfd, char* buffer, size_t buffer_size, string *received_str)
     {
         fill_n(buffer, buffer_size, '\0');

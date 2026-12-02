@@ -10,10 +10,15 @@ TRACKER_FILES := $(patsubst $(DIR_COPY)/tracker/%,$(DIR_BUILD)/tracker/%,$(wildc
 # -- Default build target --
 # --------------------------
 .PHONY: default
-default: $(TRACKER) $(PEER)
+default: copy_tracker_demo copy_peer_demo
+
+.PHONY: copy_tracker_demo
+copy_tracker_demo: $(TRACKER)
 	cp $(TRACKER) -t .
 	cp $(wildcard $(DIR_COPY)/tracker/*) -t .
 
+.PHONY: copy_peer_demo
+copy_peer_demo: $(PEER)
 	mkdir -p peer1
 	mkdir -p peer2
 	mkdir -p peer3
@@ -26,9 +31,9 @@ default: $(TRACKER) $(PEER)
 # -- Default clean target --
 # --------------------------
 .PHONY: clean
-clean:
-	rm ./tracker
-	rm $(patsubst $(DIR_COPY)/tracker/%,./%,$(wildcard $(DIR_COPY)/tracker/*))
+clean: clean_all
+	rm -f ./tracker
+	rm -f $(patsubst $(DIR_COPY)/tracker/%,./%,$(wildcard $(DIR_COPY)/tracker/*))
 
 	rm -rf ./peer1
 	rm -rf ./peer2
@@ -74,6 +79,7 @@ build_peer_debug:
 # -------------------
 .PHONY: clean_all
 clean_all: clean_tracker clean_peer
+	rm -rf $(DIR_BUILD)
 	
 .PHONY: clean_tracker
 clean_tracker:

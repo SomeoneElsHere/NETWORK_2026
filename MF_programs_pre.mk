@@ -20,4 +20,19 @@ ifeq ($(DEBUG), true)
 	LIB_DEBUG_FLAGS :=
 endif
 
+UTIL_SOURCE_FILES = $(wildcard $(DIR_SRC)/*.cpp) \
+					$(wildcard $(DIR_SRC_UTIL)/*.cpp)
+
+COMPILE_SOURCE_FILES ?= all
+COMPILE_NO_HEADERS ?= main
+RECOMPILE_IF_CHANGED ?=
+
+# -- Program-specific directories/names --
+# ----------------------------------------
+DIR_SRC_PROGRAM = $(DIR_SRC)/$(NAME)
+DIR_COPY_PROGRAM = $(DIR_COPY)/$(NAME)
+DIR_BUILD_PROGRAM = $(DIR_BUILD)/$(NAME)
+
+EXECUTABLE = $(DIR_BUILD_PROGRAM)/$(NAME)
+
 # == Include this file before setting all options ==

@@ -5,7 +5,7 @@ using namespace std;
 namespace peer_to_peer
 {
     ///
-    bool try_get_command_str(char buffer[], size_t length, string* out_cmd_str)
+    bool try_get_command_str(const char buffer[], size_t length, string* out_cmd_str)
     {
         // Check if buffer starts with command opener char
         //string raw_cmd_string(buffer, length);

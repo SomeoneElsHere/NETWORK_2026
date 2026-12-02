@@ -46,12 +46,49 @@ namespace peer_to_peer::peer
     
         sockaddr_in tracker_addr;
         tracker_addr.sin_family = AF_INET;
-        tracker_addr.sin_port = htons(TRACKER_PORT);
+        tracker_addr.sin_port = htons(intPort);
         tracker_addr.sin_addr.s_addr = (in_addr_t)convertedAddr;
         
         return PeerClientConfig{
             tracker_addr,
             intUpdateInterval
+        };
+    }
+
+    ///
+    optional<PeerServerConfig> try_parse_peer_server_config(const string& filename)
+    {
+        ifstream fileStream(filename);
+        if(!fileStream.is_open())
+        {
+            // Failed to open the specified file for reading
+            return nullopt;
+        }
+
+        uint16_t intPort;
+        string strDirectory;
+        try
+        {
+            string strPort;
+
+            // Port Number
+            getline(fileStream, strPort);
+            intPort = stoi(strPort);
+
+            // Shared Directory
+            getline(fileStream, strDirectory);
+        }
+        catch (...) 
+        {
+            // One of the options could not be parsed correctly
+            fileStream.close();
+            return nullopt;
+        }
+
+        fileStream.close();
+        return PeerServerConfig{
+            intPort,
+            strDirectory
         };
     }
 }

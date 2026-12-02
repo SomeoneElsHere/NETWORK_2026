@@ -31,7 +31,7 @@ namespace peer_to_peer
      * @param out_cmd_str The memory location to store the parsed command string; pass nullptr to skip creation of the command string
      * @return true if the span of characters defined by the specified buffer and length follows the expected format of a command string (<command_name args...>); otherwise, false
      */
-    bool try_get_command_str(char buffer[], size_t length, string* out_cmd_str);
+    bool try_get_command_str(const char buffer[], size_t length, string* out_cmd_str);
 
      /**
       * Utility method used to compare a command string with a given command name

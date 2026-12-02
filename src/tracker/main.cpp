@@ -7,15 +7,12 @@ using namespace std;
 using namespace peer_to_peer;
 using namespace peer_to_peer::tracker;
 
-void print_error_code(int error_code, bool fatal, optional<string> context_str)
+void print_error_code(int error_code, bool fatal)
 {
     if(fatal)
-        cout << "A fatal problem occurred while the tracker server was listening. Error code: " << error_code << endl;
+        cerr << "A fatal problem occurred while the tracker server was listening. Error code: " << error_code << endl;
     else
-        cout << "A problem occurred while the tracker server was listening. Error code: " << error_code << endl;
-
-    if(context_str.has_value())
-        cout << "- Context was: \"" << context_str.value() << "\"" << endl;
+        cerr << "A problem occurred while the tracker server was listening. Error code: " << error_code << endl;
 }
 
 const string commandstr_exit = "exit";

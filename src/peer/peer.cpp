@@ -13,8 +13,6 @@
 using namespace std;
 using namespace peer_to_peer::peer;
 
-
-
 namespace peer_to_peer
 {
     ///
@@ -88,7 +86,7 @@ namespace peer_to_peer
                 cout << (CH_COMMAND_OPEN + full_message + CH_COMMAND_CLOSE + '\n');
 
                 vector<string> resp_args = str_split(full_message);
-                if(resp_args[0] == COMMAND_RESPONSE_PREFIX)
+                if(!resp_args.empty() && resp_args[0] == COMMAND_RESPONSE_PREFIX)
                 {
                     // LIST Response
                     if(resp_args[1] == "LIST")

@@ -20,6 +20,16 @@ namespace peer_to_peer
     /// The default port used by the tracker server for listening
     static constexpr uint16_t TRACKER_PORT = 10101;
 
+    /// The default port used by a peer's server thread for listening
+    static constexpr uint16_t PEER_LISTEN_PORT = 10102;
+
+    /**
+     * Converts an IP address into a string
+     * @param ipv4 The IPv4 address to be converted into a string
+     * @return The string representation of the specified IP address
+     */
+    string ip_addr_str(const sockaddr_in& ipv4);
+
     /**
      * Attempts to receive a string from a networked socket
      * @param sockfd The socket to try receiving a string from
