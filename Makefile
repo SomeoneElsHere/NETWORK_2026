@@ -106,3 +106,7 @@ run_peer: $(PEER)
 .PHONY: run_testing
 run_testing: $(TESTING)
 	cd $(DIR_BUILD)/testing && ./testing
+
+.PHONY: debug_testing
+debug_testing: $(TESTING)
+	cd $(DIR_BUILD)/testing && gdb ./testing

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "util/peer_worker.hpp"
+#include "util/networking/peer_worker.hpp"
 
 // C++ Standard Library
 #include <chrono>

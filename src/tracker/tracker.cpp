@@ -1,17 +1,14 @@
-#include "tracker/config.hpp"
-#include "util/commands.hpp"
-#include "util/misc.hpp"
-#include "util/networking.hpp"
-#include "util/peer_manager.hpp"
-#include "util/peer_worker.hpp"
 #include "tracker.hpp"
-#include "tracker_worker.hpp"
+
+#include "tracker/config.hpp"
+#include "tracker/tracker_worker.hpp"
+#include "util/networking/misc.hpp"
+#include "util/networking/peer_manager.hpp"
+#include "util/networking/peer_worker.hpp"
+#include "util/misc.hpp"
 
 // C++ Standard Library
-#include <cerrno>
 #include <filesystem>
-#include <iostream>
-#include <mutex>
 #include <netinet/in.h>
 #include <string>
 
@@ -33,9 +30,7 @@ namespace peer_to_peer
     TrackerPeerManager::TrackerPeerManager(const TrackerServerConfig& tracker_config) :
         PeerManager(),
         shared_directory(tracker_config.shared_directory)
-    {
-        
-    }
+    {}
 
     ///
     PeerWorker* TrackerPeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)

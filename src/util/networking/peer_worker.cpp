@@ -1,6 +1,7 @@
 #include "peer_worker.hpp"
-#include "networking.hpp"
-#include "misc.hpp"
+
+#include "util/networking/misc.hpp"
+#include "util/misc.hpp"
 
 // Unix Specification
 #include <optional>

@@ -1,9 +1,8 @@
-#include "peer/peer.hpp"
-#include "util/md5.hpp"
-#include "util/networking.hpp"
-#include "util/strings.hpp"
 #include "tracker_files.hpp"
-#include "networking.hpp"
+
+#include "util/networking/misc.hpp"
+#include "util/md5.hpp"
+#include "util/strings.hpp"
 
 #include <cctype>
 #include <cstdint>
@@ -55,7 +54,7 @@ namespace peer_to_peer
     bool try_parse_peer_from_args(vector<string> args, PeerInfo* out_peer)
     {
         // Peer IP Address & Port
-        if(!valid_address(args[0], args[1]))
+        if(!valid_address_and_port(args[0], args[1]))
             return false;
 
         // Start Byte
@@ -126,7 +125,7 @@ namespace peer_to_peer
             return false;
 
         // Peer IP Address & Port
-        if(!valid_address(args[4], args[5]))
+        if(!valid_address_and_port(args[4], args[5]))
             return false;
 
         if(out_trackerfile != nullptr)
@@ -228,8 +227,13 @@ namespace peer_to_peer
         }
 
         // A key and at least one value are required for a line to be considered correct
-        if(!empty_line && (out_key.empty() || out_values.size() == 0))
-            return false;
+        bool no_values = out_key.empty() || out_values.size() == 0;
+        if(!empty_line && (no_values))
+        {
+            // Description may have an empty value
+            if(out_key.empty() || out_key != "Description")
+                return false;
+        }
 
         return true;
     }
@@ -288,7 +292,7 @@ namespace peer_to_peer
                 if(filename.has_value() && md5.has_value())
                     allRequiredFields = true;
             }
-            else if(key == KEY_DESCRIPTION)
+            else if(key == KEY_DESCRIPTION && !values.empty())
             {
                 // Description (optional)
                 description = values[0];
@@ -304,7 +308,7 @@ namespace peer_to_peer
             else if(allRequiredFields && values.size() == 4)
             {
                 // Verify that the IP address and port strings are valid
-                if(!valid_address(key, values[PINF_IND_PORT]))
+                if(!valid_address_and_port(key, values[PINF_IND_PORT]))
                     return false;
 
                 // Peer information

@@ -1,6 +1,7 @@
 #include "peer_manager.hpp"
+
+#include "util/networking/misc.hpp"
 #include "util/misc.hpp"
-#include "util/networking.hpp"
 
 // C++ Standard Library
 #include <cstdint>
@@ -207,13 +208,20 @@ namespace peer_to_peer
                 continue;
             }
 
-            in_addr addr;
-            addr.s_addr = INADDR_ANY;
-
+            //in_addr addr;
+            //addr.s_addr = INADDR_ANY;
+            //
+            //sockaddr_client.sin_family = AF_INET;
+            //sockaddr_client.sin_addr = addr;
+            //sockaddr_client.sin_port = this -> listen_port;
+            
             sockaddr_in sockaddr_client; //where the addr of an IP from a client is stored
-            sockaddr_client.sin_family = AF_INET;
-            sockaddr_client.sin_addr = addr;
-            sockaddr_client.sin_port = this -> listen_port;
+            try_create_socket_address(
+                this -> listen_port,
+                nullopt,
+                &sockaddr_client,
+                nullptr
+            );
 
             int errcode = 0;
             _debug_print("Received peer connection attempt from " + ip_addr_str(sockaddr_client) + "!");
@@ -268,7 +276,7 @@ namespace peer_to_peer
             &sockklen
         ); // accept any addr
         
-        if(!check_for_error(peer_fd < 0, error_code))
+        if(fails_with_errno(peer_fd < 0, error_code))
             return false;    
 
         mutex slot_guard;

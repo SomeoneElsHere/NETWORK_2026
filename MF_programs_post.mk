@@ -30,21 +30,27 @@ $(DIR_BUILD)/%.out: $(DIR_SRC)/%.cpp $(DIR_SRC)/%.hpp | $(DIR_BUILD)
 DIR_SRC_UTIL = $(DIR_SRC)/util
 DIR_BUILD_UTIL = $(DIR_BUILD)/util
 
+# https://www.gnu.org/software/make/manual/make.html#Secondary-Expansion
 # Compile (without linking) every other .cpp file, ensuring their respective .hpp file exists
-$(DIR_BUILD_UTIL)/%.out: $(DIR_SRC_UTIL)/%.cpp $(DIR_SRC_UTIL)/%.hpp | $(DIR_BUILD_UTIL)
+.SECONDEXPANSION:
+$(DIR_BUILD_UTIL)/%.out: $(DIR_SRC_UTIL)/%.cpp $(DIR_SRC_UTIL)/%.hpp | $$(@D)
 	$(COMPILE) $< -o $@
 
+# Create each required utility subdirectory if needed by files
+$(UTIL_SEARCH_DIRECTORIES:%=$(DIR_BUILD)/%): $(DIR_BUILD)/%:
+	mkdir $@
+
 # Ensure utility build directory exists
-$(DIR_BUILD_UTIL): 
-	mkdir -p $(DIR_BUILD_UTIL)
+#$(DIR_BUILD_UTIL): 
+#	mkdir -p $(DIR_BUILD_UTIL)
 
 # -- Required .out files and extra, copied files --
 # -------------------------------------------------
 ifeq ($(COMPILE_SOURCE_FILES), all)
+
 # Compile all source files found in source directory
 REQ_OBJS := $(wildcard $(DIR_SRC_PROGRAM)/*.cpp) \
-			$(wildcard $(DIR_SRC)/*.cpp) \
-			$(wildcard $(DIR_SRC_UTIL)/*.cpp)
+			$(UTIL_SOURCE_FILES)
 
 REQ_OBJS := $(filter-out $(DIR_SRC_PROGRAM)/main.cpp, $(REQ_OBJS))
 REQ_OBJS := $(REQ_OBJS:$(DIR_SRC)/%.cpp=$(DIR_BUILD)/%.out) \

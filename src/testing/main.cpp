@@ -1,18 +1,23 @@
-#include "md5_strings.cpp"
-#include "tracker_file_io.cpp"
-#include "peer_management.cpp"
 #include "test_macros.hpp"
+
+#include "file_transfer.cpp"
+#include "md5_strings.cpp"
+#include "peer_management.cpp"
+#include "tracker_file_io.cpp"
 
 #include <map>
 #include <string>
 
+using namespace std;
 using namespace testing;
 
 static const map<string, int(*)()> TEST_FUNCTIONS = {
     {"tracker_file_reading", tracker_file_reading},
     {"tracker_file_writing", tracker_file_writing},
     {"md5_strings", md5_strings},
-    {"peer_management", peer_management}
+    {"peer_management", peer_management},
+    {"file_sender", file_sender},
+    {"file_receiver", file_receiver}
 };
 
 int md5_strings();

@@ -1,9 +1,8 @@
 #pragma once
 
-#include <optional>
+#include <chrono>
 #include <string>
 #include <thread>
-#include <chrono>
 
 using namespace std;
 using namespace std::chrono;
@@ -28,14 +27,14 @@ namespace peer_to_peer
      * @param text The rvalue string to be printed
      */
     void _debug_print(string&& text);
-
+    
     /**
-     * Checks if a fail condition passed, and if it did, sets an error code pointer if one was specified
-     * @param fail_condition The result of the fail condition
-     * @param error_code The memory location to store the error code, if the fail condition passes
-     * @return false if fail_condition is true; otherwise, true
+     * Evaluates a boolean representing a failure condition and, if true, sets an error code pointer if one was specified
+     * @param fail_condition The result of the failure condition
+     * @param error_code The memory location to store the error code, if the failure condition passes
+     * @return The value of the failure condition
      */
-    bool check_for_error(bool fail_condition, int* error_code);
+    bool fails_with_errno(bool fail_condition, int* error_code);
 
     /**
      * Joins a heap-allocated thread, if possible.

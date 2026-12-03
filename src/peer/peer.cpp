@@ -1,8 +1,9 @@
-#include "util/commands.hpp"
-#include "util/misc.hpp"
-#include "util/networking.hpp"
-#include "util/strings.hpp"
 #include "peer.hpp"
+
+#include "util/networking/misc.hpp"
+#include "util/protocol/commands.hpp"
+#include "util/misc.hpp"
+#include "util/strings.hpp"
 
 // C++ Standard Library
 #include <iostream>
@@ -19,10 +20,16 @@ namespace peer_to_peer
     Peer::Peer()
     {
         sockaddr_in default_addr;
+        try_create_socket_address(
+            TRACKER_PORT,
+            nullopt,
+            &default_addr,
+            nullptr
+        );
         
-        default_addr.sin_family = AF_INET;
-        default_addr.sin_port = htons(TRACKER_PORT);
-        default_addr.sin_addr.s_addr = INADDR_ANY;
+        //default_addr.sin_family = AF_INET;
+        //default_addr.sin_port = htons(TRACKER_PORT);
+        //default_addr.sin_addr.s_addr = INADDR_ANY;
         
         this -> client_config = PeerClientConfig{
             default_addr,
@@ -67,18 +74,18 @@ namespace peer_to_peer
             this_thread::sleep_for(TRACKER_LISTEN_DELAY);
 
             string received_str;
-            if(!try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str))
+            int error_code;
+            receive_result str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str, &error_code);
+            if(str_result == receive_result::NO_BYTES)
             {
                 _debug_print("Connection suddenly terminated.");
                 break;
             }
-            //fill_n(buf, MAX_MSG_SIZE, '\0');
-            //int recvBytes = recv(this -> tracker_socket_fd, buf, sizeof(buf)-1, 0);
-            //if (recvBytes <= 0) // if failure to recieve stop. Store data at buf
-            //{
-            //    _debug_print("Connection suddenly terminated.");
-            //    break;
-            //}
+            else if(str_result == receive_result::ERROR)
+            {
+                _debug_print("Connection suddenly terminated with error code '" + to_string(error_code) + "'.");
+                break;
+            }
 
             string full_message = string(buf);
             if(decapsulate(full_message))
@@ -97,7 +104,8 @@ namespace peer_to_peer
                         // <# filename filesize fileMD5>
                         while(tf_count > 0)
                         {
-                            if(!try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str))
+                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str, nullptr);
+                            if(str_result != receive_result::SUCCESS)
                             {
                                 _debug_print("Connection suddenly terminated in the middle of list request.");
                                 terminated = true;
@@ -110,7 +118,8 @@ namespace peer_to_peer
                         // <REP LIST END>
                         if(!terminated)
                         {
-                            if(!try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str))
+                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str, nullptr);
+                            if(str_result != receive_result::SUCCESS)
                             {
                                 _debug_print("Connection suddenly terminated in the middle of list request.");
                                 terminated = true;
@@ -167,7 +176,7 @@ namespace peer_to_peer
             0
         );
     
-        return check_for_error(tracker_socket_fd < 0, error_code);
+        return !fails_with_errno(tracker_socket_fd < 0, error_code);
     }
 
     ///
@@ -190,7 +199,7 @@ namespace peer_to_peer
             this -> tracker_listener -> detach();
             _debug_print("Tracker listener thread started.");
         }
-        return check_for_error(success == -1, error_code);
+        return !fails_with_errno(success == -1, error_code);
     }
 
     ///
@@ -205,7 +214,7 @@ namespace peer_to_peer
             message
         );
     
-        return check_for_error(sentBytes == -1, error_code);
+        return !fails_with_errno(sentBytes == -1, error_code);
     }
 
     ///

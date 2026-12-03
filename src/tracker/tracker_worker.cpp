@@ -1,10 +1,11 @@
-#include "util/commands.hpp"
-#include "util/misc.hpp"
-#include "util/networking.hpp"
-#include "util/peer_worker.hpp"
-#include "util/strings.hpp"
-#include "util/tracker_files.hpp"
 #include "tracker_worker.hpp"
+
+#include "util/networking/misc.hpp"
+#include "util/networking/peer_worker.hpp"
+#include "util/protocol/commands.hpp"
+#include "util/protocol/tracker_files.hpp"
+#include "util/misc.hpp"
+#include "util/strings.hpp"
 
 // C++ Standard Library
 #include <filesystem>

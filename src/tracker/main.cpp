@@ -1,5 +1,5 @@
-#include "config.hpp"
-#include "tracker.hpp"
+#include "tracker/config.hpp"
+#include "tracker/tracker.hpp"
 
 #include <iostream>
 

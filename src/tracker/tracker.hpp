@@ -1,9 +1,9 @@
 #pragma once
 
-#include "util/peer_manager.hpp"
-#include "tracker_worker.hpp"
-#include "config.hpp"
-#include "util/peer_worker.hpp"
+#include "tracker/config.hpp"
+#include "tracker/tracker_worker.hpp"
+#include "util/networking/peer_manager.hpp"
+#include "util/networking/peer_worker.hpp"
 
 // Unix Specification
 #include <arpa/inet.h>

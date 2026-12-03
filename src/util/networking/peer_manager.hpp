@@ -1,7 +1,7 @@
 #pragma once
 
+#include "util/networking/peer_worker.hpp"
 #include "util/misc.hpp"
-#include "peer_worker.hpp"
 
 // C++ Standard Library
 #include <atomic>

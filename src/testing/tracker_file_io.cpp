@@ -1,6 +1,7 @@
-#include "util/tracker_files.hpp"
-#include "util/md5.hpp"
 #include "test_macros.hpp"
+
+#include "util/protocol/tracker_files.hpp"
+#include "util/md5.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -55,8 +56,6 @@ namespace testing
         }
         fileStream.close();
 
-        string input;
-        getline(cin, input);
         return 0;
     }
 
@@ -79,7 +78,7 @@ namespace testing
 
         // MD5 Hash
         PROMPT("Content (for MD5 hash): ");
-        string md5_hash = md5_of_file(input).value_or("");
+        string md5_hash = md5_of_string(input).value_or("");
 
         vector<PeerInfo> peers;
         while(true)
@@ -110,8 +109,7 @@ namespace testing
             size_t endbyte = stoi(input);
 
             // Timestamp
-            PROMPT("Timestamp");
-            time_t timestamp = stol(input);
+            time_t timestamp = time(NULL);
 
             peers.push_back(
                 PeerInfo

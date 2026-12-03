@@ -1,5 +1,5 @@
-#include "config.hpp"
-#include "peer.hpp"
+#include "peer/config.hpp"
+#include "peer/peer.hpp"
 
 #include <iostream>
 

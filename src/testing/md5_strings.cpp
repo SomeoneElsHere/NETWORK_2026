@@ -1,6 +1,6 @@
-#include "util/tracker_files.hpp"
-#include "util/md5.hpp"
 #include "test_macros.hpp"
+
+#include "util/md5.hpp"
 
 #include <fstream>
 #include <iostream>

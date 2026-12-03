@@ -20,8 +20,13 @@ ifeq ($(DEBUG), true)
 	LIB_DEBUG_FLAGS :=
 endif
 
-UTIL_SOURCE_FILES = $(wildcard $(DIR_SRC)/*.cpp) \
-					$(wildcard $(DIR_SRC_UTIL)/*.cpp)
+UTIL_SEARCH_DIRECTORIES ?= util \
+						   util/networking \
+						   util/protocol
+
+UTIL_SOURCE_FILES = $(wildcard $(DIR_SRC)/*.cpp)
+# https://www.gnu.org/software/make/manual/html_node/Foreach-Function.html
+UTIL_SOURCE_FILES += $(foreach dir,$(UTIL_SEARCH_DIRECTORIES),$(wildcard $(DIR_SRC)/$(dir)/*.cpp))
 
 COMPILE_SOURCE_FILES ?= all
 COMPILE_NO_HEADERS ?= main

@@ -1,22 +1,22 @@
-#include "util/misc.hpp"
-#include "util/networking.hpp"
-#include "util/peer_manager.hpp"
-#include "util/peer_worker.hpp"
 #include "test_macros.hpp"
+
+#include "util/networking/misc.hpp"
+#include "util/networking/peer_manager.hpp"
+#include "util/networking/peer_worker.hpp"
+#include "util/misc.hpp"
 
 #include <fstream>
 #include <iostream>
-#include <netinet/in.h>
 #include <optional>
 #include <string>
+
+#include <netinet/in.h>
 
 using namespace std;
 using namespace peer_to_peer;
 
 namespace testing
 {
-    
-
     /// A test implementation of a peer worker
     class TestWorker : public PeerWorker
     {
