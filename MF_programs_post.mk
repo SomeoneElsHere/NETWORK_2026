@@ -31,7 +31,7 @@ DIR_SRC_UTIL = $(DIR_SRC)/util
 DIR_BUILD_UTIL = $(DIR_BUILD)/util
 
 # https://www.gnu.org/software/make/manual/make.html#Secondary-Expansion
-# Compile (without linking) every other .cpp file, ensuring their respective .hpp file exists
+# Compile (without linking) every utility .cpp file, ensuring their respective .hpp file exists
 .SECONDEXPANSION:
 $(DIR_BUILD_UTIL)/%.out: $(DIR_SRC_UTIL)/%.cpp $(DIR_SRC_UTIL)/%.hpp | $$(@D)
 	$(COMPILE) $< -o $@

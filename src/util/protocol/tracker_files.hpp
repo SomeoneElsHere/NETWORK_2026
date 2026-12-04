@@ -194,6 +194,13 @@ namespace peer_to_peer
             bool try_add_peer(PeerInfo&& peer);
 
             /**
+             * Attempts to add a peer to this tracker file
+             * @param peer The metadata of the peer to be added
+             * @return true if the peer was not already present and successfully added to this tracker file; otherwise, false
+             */
+            bool try_add_peer(const PeerInfo& peer);
+
+            /**
              * Attempts to remove a peer from this tracker file, using an address and port
              * @param peer_addr The IP address of the peer to be removed
              * @param peer_port The port of the peer to be removed

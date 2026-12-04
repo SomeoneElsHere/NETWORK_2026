@@ -493,6 +493,13 @@ namespace peer_to_peer
     }
 
     ///
+    bool TrackerFile::try_add_peer(const PeerInfo& peer)
+    {
+        // Convert reference to rvalue format
+        return try_add_peer(PeerInfo(peer));
+    }
+
+    ///
     bool TrackerFile::try_remove_peer(string peer_addr, uint16_t peer_port)
     {
         // Don't remove it if it doesn't exists
