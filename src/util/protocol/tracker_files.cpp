@@ -11,6 +11,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -18,6 +19,9 @@ using namespace std::filesystem;
 
 namespace peer_to_peer
 {
+    ///
+    peer_identity_t PeerInfo::get_identity() const { return peer_identity_t(this -> addr, this -> port); }
+
     /* Adapted from Jankatay's "trackerfile.hpp" */
 
     ///
@@ -51,7 +55,7 @@ namespace peer_to_peer
     /* Alternate version of TrackerFile class */
 
     ///
-    bool try_parse_peer_from_args(vector<string> args, PeerInfo* out_peer)
+    bool try_parse_peer_from_ut_args(vector<string> args, PeerInfo* out_peer)
     {
         // Peer IP Address & Port
         if(!valid_address_and_port(args[0], args[1]))
@@ -89,11 +93,9 @@ namespace peer_to_peer
         filename("."),
         filesize(0),
         description(nullopt),
-        md5("0"), // Replace with "proper" MD5 hash of empty file
-        peers()
-    {
-
-    }
+        md5(md5_of_string("").value()),
+        peers(map<peer_identity_t, PeerInfo>())
+    {}
 
     ///
     TrackerFile::TrackerFile(string filename, size_t filesize, optional<string> description, string md5, vector<PeerInfo> peers) :
@@ -101,20 +103,23 @@ namespace peer_to_peer
         filesize(filesize),
         description(description),
         md5(md5),
-        peers(peers) {}
+        peers(map<peer_identity_t, PeerInfo>())
+    {
+        for(PeerInfo pinf : peers) {
+            this -> peers.insert_or_assign(
+                pinf.get_identity(),
+                pinf
+            );
+        }
+    }
 
     const string KEY_FILENAME = "Filename";
     const string KEY_FILESIZE = "Filesize";
     const string KEY_DESCRIPTION = "Description";
     const string KEY_MD5 = "MD5";
 
-    const int PINF_IND_PORT = 0;
-    const int PINF_IND_BYTE_START = 1;
-    const int PINF_IND_BYTE_END = 2;
-    const int PINF_IND_TIMESTAMP = 3;
-
     ///
-    bool TrackerFile::try_parse_from_args(vector<string> args, TrackerFile* out_trackerfile)
+    bool TrackerFile::try_parse_from_ct_args(vector<string> args, TrackerFile* out_trackerfile)
     {
         // Filesize
         if(!valid_uint(args[1]))
@@ -226,17 +231,17 @@ namespace peer_to_peer
             out_values.push_back(next_str);
         }
 
-        // A key and at least one value are required for a line to be considered correct
-        bool no_values = out_key.empty() || out_values.size() == 0;
-        if(!empty_line && (no_values))
-        {
-            // Description may have an empty value
-            if(out_key.empty() || out_key != "Description")
-                return false;
-        }
+        // Only a key and equals sign are required for a line to be considered correct
+        if(!empty_line && out_key.empty())
+            return false;
 
         return true;
     }
+
+    const int PINF_IND_PORT = 0;
+    const int PINF_IND_BYTE_START = 1;
+    const int PINF_IND_BYTE_END = 2;
+    const int PINF_IND_TIMESTAMP = 3;
 
     ///
     bool TrackerFile::try_parse_from_stream(istream& stream, TrackerFile* out_trackerfile)
@@ -261,14 +266,13 @@ namespace peer_to_peer
         PeerInfo next_peer;
 
         bool allRequiredFields = false;
+        bool descriptionKeyPresent = false;
 
         while(!stream.eof())
         {
             if(!try_parse_line(stream, key, values))
             {
                 // Malformed line
-                //if(out_trackerfile != nullptr)
-                //    *out_trackerfile = nullopt;
                 return false;
             }
 
@@ -278,37 +282,54 @@ namespace peer_to_peer
 
             if(key == KEY_FILENAME)
             {
+                // Filename is required
+                if(values.empty())
+                    return false;
+
                 // Filename
                 filename = values[0];
 
-                if(filesize.has_value() && md5.has_value())
+                if(filesize.has_value() && md5.has_value() && descriptionKeyPresent)
                     allRequiredFields = true;
             }
             else if(key == KEY_FILESIZE)
             {
+                // Filesize is required
+                if(values.empty())
+                    return false;
+
                 // Filesize
                 filesize = stoul(values[0]);
 
-                if(filename.has_value() && md5.has_value())
+                if(filename.has_value() && md5.has_value() && descriptionKeyPresent)
                     allRequiredFields = true;
             }
-            else if(key == KEY_DESCRIPTION && !values.empty())
+            else if(key == KEY_DESCRIPTION)
             {
                 // Description (optional)
-                description = values[0];
+                if(!values.empty())
+                    description = values[0];
+
+                descriptionKeyPresent = true;
+                if(filename.has_value() && filesize.has_value() && md5.has_value())
+                    allRequiredFields = true;
             }
             else if(key == KEY_MD5)
             {
+                // MD5 hash is required
+                if(values.empty())
+                    return false;
+
                 // MD5 hash
                 md5 = values[0];
 
-                if(filename.has_value() && filesize.has_value())
+                if(filename.has_value() && filesize.has_value() && descriptionKeyPresent)
                     allRequiredFields = true;
             }
             else if(allRequiredFields && values.size() == 4)
             {
                 // Verify that the IP address and port strings are valid
-                if(!valid_address_and_port(key, values[PINF_IND_PORT]))
+                if(!valid_address_and_port(key, values[0]))
                     return false;
 
                 // Peer information
@@ -320,6 +341,10 @@ namespace peer_to_peer
 
                 peers.push_back(next_peer);
                 next_peer = PeerInfo();
+            }
+            else {
+                // Invalid key
+                return false;
             }
         }
 
@@ -413,7 +438,7 @@ namespace peer_to_peer
     }
 
     ///
-    bool TrackerFile::try_write_to_stream(ostream& stream)
+    bool TrackerFile::try_write_to_stream(ostream& stream) const
     {
         if(!stream.good())
         {
@@ -442,9 +467,9 @@ namespace peer_to_peer
             return false;
 
         // Peer information
-        for(PeerInfo pinf : this -> peers)
+        for(std::pair<const peer_identity_t, PeerInfo> pinf : this -> peers)
         {
-            if(!try_write_peerinfo(stream, pinf))
+            if(!try_write_peerinfo(stream, pinf.second))
                 return false;
             stream.put('\n');
         }
@@ -453,19 +478,27 @@ namespace peer_to_peer
     }
 
     ///
-    string TrackerFile::get_filename() { return this -> filename; }
+    string TrackerFile::get_filename() const { return this -> filename; }
 
     ///
-    size_t TrackerFile::get_filesize() { return this -> filesize; }
+    size_t TrackerFile::get_filesize() const { return this -> filesize; }
 
     ///
-    optional<string> TrackerFile::get_description() { return this -> description; }
+    optional<string> TrackerFile::get_description() const { return this -> description; }
 
     ///
-    string TrackerFile::get_md5() { return this -> md5; }
+    string TrackerFile::get_md5() const { return this -> md5; }
 
     ///
-    vector<PeerInfo> TrackerFile::get_peers() { return this -> peers; }
+    vector<PeerInfo> TrackerFile::get_peers() const
+    {
+        vector<PeerInfo> peers;
+        peers.reserve(this -> peers.size());
+
+        for(pair<const peer_identity_t, PeerInfo> peer : this -> peers)
+            peers.push_back(peer.second);
+        return peers;
+    }
 
     ///
     string TrackerFile::get_quick_string()
@@ -477,19 +510,35 @@ namespace peer_to_peer
     }
 
     ///
+    optional<PeerInfo> TrackerFile::try_get_peer(peer_identity_t&& peer_identity) const
+    {
+        auto peer_it = this -> peers.find(peer_identity);
+        if(peer_it != this -> peers.end())
+        {
+            return peer_it -> second;
+        }
+        return nullopt;
+    }
+
+    ///
+    optional<PeerInfo> TrackerFile::try_get_peer(const string& peer_addr, const uint16_t& peer_port) const
+    {
+        return this -> try_get_peer(peer_identity_t(peer_addr, peer_port));
+    }
+
+    ///
     bool TrackerFile::try_add_peer(PeerInfo&& peer)
     {
+        peer_identity_t peerid = peer.get_identity();
+
         // Don't add it if it already exists
-        for(PeerInfo& pinf : this -> peers)
+        if(this -> peers.find(peerid) == this -> peers.end())
         {
-            if(pinf.addr == peer.addr && pinf.port == peer.port)
-            {
-                return false;
-            }
+            this -> peers.insert_or_assign(peerid, peer);
+            return true;
         }
 
-        this -> peers.push_back(peer);
-        return true;
+        return false;
     }
 
     ///
@@ -500,21 +549,52 @@ namespace peer_to_peer
     }
 
     ///
-    bool TrackerFile::try_remove_peer(string peer_addr, uint16_t peer_port)
+    bool TrackerFile::try_remove_peer(peer_identity_t&& peer_identity)
     {
         // Don't remove it if it doesn't exists
-        auto peer_it = this -> peers.begin();
-        
-        while(peer_it != this -> peers.end())
+        auto peer_it = this -> peers.find(peer_identity);
+        if(peer_it != this -> peers.end())
         {
-            PeerInfo* pinf = peer_it.base();
-            if(pinf -> addr == peer_addr && pinf -> port == peer_port)
-            {
-                this -> peers.erase(peer_it);
-                return true;
-            }
-            else
-                peer_it ++;
+            this -> peers.erase(peer_it);
+            return true;
+        }
+
+        return false;
+    }
+
+    ///
+    bool TrackerFile::try_remove_peer(const string& peer_addr, const uint16_t& peer_port)
+    {
+        // Convert reference to rvalue format
+        return this -> try_remove_peer(peer_identity_t(peer_addr, peer_port));
+    }
+
+    ///
+    bool TrackerFile::try_update_peer(PeerInfo&& peer)
+    {
+        // Don't update it if it doesn't exist
+        peer_identity_t peerid = peer.get_identity();
+        if(this -> peers.find(peerid) != this -> peers.end())
+        {
+            this -> peers[peerid] = std::move(peer);
+            return true;
+        }
+
+        return false;
+    }
+
+    ///
+    bool TrackerFile::try_update_peer(const PeerInfo& peer)
+    {
+        // Don't update it if it doesn't exist
+        peer_identity_t peerid = peer.get_identity();
+        if(this -> peers.find(peerid) != this -> peers.end())
+        {
+            PeerInfo& old_peer = this -> peers[peerid];
+            old_peer.start_byte = peer.start_byte;
+            old_peer.end_byte = peer.end_byte;
+            old_peer.time_stamp = peer.time_stamp;
+            return true;
         }
 
         return false;

@@ -206,7 +206,7 @@ namespace peer_to_peer
         }
 
         TrackerFile tf_obj;
-        if(TrackerFile::try_parse_from_args(args, &tf_obj))
+        if(TrackerFile::try_parse_from_ct_args(args, &tf_obj))
         {
             bool success = false;
 

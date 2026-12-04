@@ -21,8 +21,9 @@ namespace testing
 
         optional<string> md5Str = md5_of_file(fname);
         if(md5Str.has_value())
-            cout << "MD5 hash is: " << md5Str.value() << endl;
+            cout << "Computed MD5 hash is: " << md5Str.value() << endl;
 
+        cout << endl;
         ifstream fileStream(fname);
         if(!fileStream.is_open())
         {
@@ -35,9 +36,7 @@ namespace testing
         {
             cout << "Filename: " << t_file.get_filename() << endl;
             cout << "Filesize: " << t_file.get_filesize() << " bytes" << endl;
-            optional<string> desc = t_file.get_description();
-            if(desc.has_value())
-                cout << "Description: " << desc.value() << endl;
+            cout << "Description: " << t_file.get_description().value_or("") << endl;
             cout << "MD5: " << t_file.get_md5() << endl << endl;
 
             for(PeerInfo pinf : t_file.get_peers())
@@ -52,7 +51,7 @@ namespace testing
         }
         else
         {
-            cout << "Tracker file was improperly formatted.";
+            cout << "Tracker file was improperly formatted." << endl;
         }
         fileStream.close();
 
