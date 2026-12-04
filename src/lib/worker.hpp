@@ -1,8 +1,12 @@
 #ifndef WORKER_CPP
 #define WORKER_CPP
 
-#include "includes.hpp"
+#define ALT_TRACKER_FILE
 
+#include "includes.hpp"
+#include "../util/protocol/tracker_files.hpp"
+
+using namespace peer_to_peer;
 
 // If command is in fact for listing, send list of tracker files to the socket.
 // Returns true on success, false if command is different.
@@ -100,7 +104,47 @@ bool proc_create(vector<string>& cmd, int sockfd, list<string>& tracker_files, p
   }; 
   string &name = cmd[1], &size = cmd[2], &desc = cmd[3];
   string &hash = cmd[4], &addr = cmd[5], &port = cmd[6];
+  
+#ifdef ALT_TRACKER_FILE
+  // Check if tracker file exists before trying to parse it
+  string tf_filename = name + TrackerFile::FILE_EXTENSION;
+  if(exists(tf_filename))
+  {
+    fprintf(stderr, "Server -> Peer %d: %s\n", sockfd, REP_CREATE_EXISTS);
+    send(sockfd, REP_CREATE_EXISTS, sizeof REP_CREATE_EXISTS, 0);
+    return true; // still the command was right, technically
+  }
 
+  // Parse method requires that the first argument be first in the vector
+  vector<string> args(cmd);
+  args.erase(args.begin());
+  TrackerFile tf_obj;
+  if(!TrackerFile::try_parse_from_ct_args(args, &tf_obj))
+  {
+    fprintf(stderr, "Server -> Peer %d: %s\n", sockfd, REP_CREATE_FAIL);
+    send(sockfd, REP_CREATE_FAIL, sizeof REP_CREATE_FAIL, 0);
+    return true; // still the command was right, technically
+  }
+
+  tf_obj.try_add_peer(PeerInfo{
+    addr,
+    (uint16_t)stoi(port),
+    0,
+    tf_obj.get_filesize(),
+    time(NULL)
+  });
+
+  // add the file
+  pthread_mutex_lock(&worker_lock);
+  
+  ofstream tf_str(tf_filename);
+  CREATE create_status = tf_obj.try_write_to_stream(tf_str) ? CREATE::SUCCESS : CREATE::FAILURE;
+  tf_str.close();
+
+  if(create_status == CREATE::SUCCESS) tracker_files.push_back(tf_obj.get_quick_string());
+  pthread_mutex_unlock(&worker_lock);
+
+#else
   // sanitize some more
   bool valid_file = true;
   string quickstring = (name + ' ') + (size + ' ') + hash;
@@ -118,6 +162,7 @@ bool proc_create(vector<string>& cmd, int sockfd, list<string>& tracker_files, p
   CREATE create_status = create_file(name, contents);
   if(create_status == CREATE::SUCCESS) tracker_files.push_back(quickstring);
   pthread_mutex_unlock(&worker_lock);
+#endif
 
   // send the output, do NOT combine the if(create_status == CREATE:SUCCESS) with if statement above
   if(create_status == CREATE::EXISTS) {
@@ -149,8 +194,49 @@ bool proc_update(vector<string>& cmd, int sockfd, pthread_mutex_t& worker_lock){
   // init and sanitize some more
   string &name = cmd[1], &start = cmd[2], &end = cmd[3];
   string &addr = cmd[4], &port = cmd[5];
+  
   if((!valid_uint(start)) || (!valid_uint(end))) return false;
 
+  
+  string msg = (REP_GENERIC + ' ') + name + ' ';
+  
+#ifdef ALT_TRACKER_FILE
+  pthread_mutex_lock(&worker_lock);
+
+  // Check if tracker file exists before trying to read it
+  string tf_filename = name + TrackerFile::FILE_EXTENSION;
+  if(exists(tf_filename))
+  {
+    bool success = true;
+    ifstream tf_str_in(tf_filename);
+    TrackerFile tf_obj;
+    if(!TrackerFile::try_parse_from_stream(tf_str_in, &tf_obj))
+      success = false;
+    tf_str_in.close();
+
+    // Parse method requires that the first argument be first in the vector
+    vector<string> args(cmd);
+    args.erase(args.begin());
+    PeerInfo updated_peer;
+    if(success && !try_parse_peer_from_ut_args(cmd, &updated_peer))
+      success = false;
+
+    if(success && !tf_obj.try_update_peer(updated_peer))
+      success = false;
+
+    ofstream tf_str_out(tf_filename);
+    if(success && !tf_obj.try_write_to_stream(tf_str_out))
+      success = false;
+    tf_str_out.close();
+
+    msg += success ? "succ"
+                   : "fail";
+  }
+  else
+    msg += "ferr";
+  
+  pthread_mutex_unlock(&worker_lock);
+#else
   // make a version of the file without that peer, and then add our peer, and then write back
   CREATE create_status = CREATE::FAILURE;
   pthread_mutex_lock(&worker_lock);
@@ -162,10 +248,11 @@ bool proc_update(vector<string>& cmd, int sockfd, pthread_mutex_t& worker_lock){
   pthread_mutex_unlock(&worker_lock);
 
   // error status
-  string msg = (REP_GENERIC + ' ') + name + ' ';
   if(create_status == CREATE::SUCCESS) msg += "succ";
   else if(contents.empty()) msg += "ferr";
   else msg += "fail";
+#endif
+
   msg = encapsulate(msg);
   fprintf(stderr, "Server -> Peer %d:\n%s", sockfd, msg.c_str());
   send_string(sockfd, msg);
