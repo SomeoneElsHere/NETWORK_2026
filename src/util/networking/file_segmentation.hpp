@@ -27,10 +27,17 @@ namespace peer_to_peer
         const size_t end_byte;
 
         /**
+         * Concatenates a shared directory path with the segment's source filename
+         * @param shared_directory The directory that would store the full file
+         * @return A string representing the full path that could be used to store the full file this segment belongs to
+         */
+        string get_shared_path(const string& shared_directory) const;
+
+        /**
          * Calculates the number of bytes covered by this segment
          * @return The size of this segment, in bytes
          */
-        size_t total_bytes();
+        size_t total_bytes() const;
 
     } file_segment_info;
 
@@ -56,13 +63,13 @@ namespace peer_to_peer
          * Computes the byte number that marks the end of the current chunk
          * @return The byte number that marks the end of the current chunk
          */
-        size_t get_chunk_end();
+        size_t get_chunk_end() const;
 
         /**
          * Computes the number of bytes the current chunk will occupy
          * @return The size of the current chunk, in bytes
          */
-        size_t get_chunk_size();
+        size_t get_chunk_size() const;
 
         /**
          * Determines if there's at least one byte to move to as a "chunk", and does so if there is.

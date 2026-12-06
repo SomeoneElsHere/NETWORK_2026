@@ -1,6 +1,8 @@
 #include "tracker_worker.hpp"
 
+#include "tracker/tracker.hpp"
 #include "util/networking/misc.hpp"
+#include "util/networking/peer_manager.hpp"
 #include "util/networking/peer_worker.hpp"
 #include "util/protocol/commands.hpp"
 #include "util/protocol/tracker_files.hpp"
@@ -26,12 +28,14 @@ using namespace std::filesystem;
 
 using namespace peer_to_peer;
 
+using TrackerWorker = peer_to_peer::TrackerPeerManager::TrackerWorker;
+
 namespace peer_to_peer
 {
     ///
-    TrackerWorker::TrackerWorker(const string shared_directory, int peer_fd, const sockaddr_in& peer_ipv4, bool close_fd_on_completion) :
-        shared_directory(shared_directory),
+    TrackerWorker::TrackerWorker(TrackerPeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, bool close_fd_on_completion) :
         PeerWorker(
+            manager,
             peer_fd,
             peer_ipv4,
             PeerWorker::DEFAULT_WORK_RATE,

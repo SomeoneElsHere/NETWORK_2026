@@ -1,7 +1,6 @@
 #pragma once
 
 #include "tracker/config.hpp"
-#include "tracker/tracker_worker.hpp"
 #include "util/networking/peer_manager.hpp"
 #include "util/networking/peer_worker.hpp"
 
@@ -19,6 +18,12 @@ namespace peer_to_peer
 {
     class TrackerPeerManager : public PeerManager
     {
+        public:
+            /**
+             * A worker that is assigned by a tracker to handle a message from a peer
+             */
+            class TrackerWorker;
+
         private:
             /// A reference to the string containing the directory this tracker peer manager stores files in
             const string& shared_directory;

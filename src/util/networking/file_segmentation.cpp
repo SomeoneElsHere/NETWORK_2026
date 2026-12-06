@@ -15,7 +15,15 @@ using namespace std;
 namespace peer_to_peer
 {
     ///
-    size_t file_segment_info::total_bytes() { return this -> end_byte - this -> start_byte; }
+    string file_segment_info::get_shared_path(const string& shared_directory) const
+    {
+        if(shared_directory.empty())
+            return this -> filename;
+        return shared_directory + "\\" + this -> filename;
+    }
+
+    ///
+    size_t file_segment_info::total_bytes() const { return this -> end_byte - this -> start_byte; }
 
     ///
     file_segment_position::file_segment_position(const file_segment_info& info, size_t& current_byte) :
@@ -24,10 +32,10 @@ namespace peer_to_peer
     {}
 
     ///
-    size_t file_segment_position::get_chunk_end() { return min(this -> info.end_byte, this -> current_byte + MAX_CHUNK_SIZE); }
+    size_t file_segment_position::get_chunk_end() const { return min(this -> info.end_byte, this -> current_byte + MAX_CHUNK_SIZE); }
 
     ///
-    size_t file_segment_position::get_chunk_size() { return min(this -> info.end_byte - this -> current_byte, MAX_CHUNK_SIZE); }
+    size_t file_segment_position::get_chunk_size() const { return min(this -> info.end_byte - this -> current_byte, MAX_CHUNK_SIZE); }
 
     ///
     bool file_segment_position::try_move_one_chunk()

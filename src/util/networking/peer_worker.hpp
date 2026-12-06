@@ -1,10 +1,10 @@
 #pragma once
 
 #include "util/misc.hpp"
+#include "util/networking/peer_manager.hpp"
 
 // C++ Standard Library
 #include <atomic>
-#include <chrono>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -19,10 +19,8 @@ using namespace std::chrono_literals;
 
 namespace peer_to_peer
 {
-    /**
-     * An object that handles a peer as managed by a peer manager
-     */
-    class PeerWorker
+    ///
+    class PeerManager::PeerWorker
     {
         public:
             /// The default timespan between iterations of a peer worker's work loop
@@ -43,6 +41,13 @@ namespace peer_to_peer
 
             /// Whether this worker should terminate ASAP
             atomic<bool> killswitch;
+
+        protected:
+            /// The peer manager object that owns this peer
+            PeerManager* manager;
+
+            /// The reason this worker is being shutdown, if it is; otherwise, returns NO_SHUTDOWN
+            worker_shutdown_reason shutdown_reason;
                 
         public:
             /// The string containing this peer's IP address
@@ -66,17 +71,24 @@ namespace peer_to_peer
         public:
             /**
              * Creates a new peer worker
+             * @param manager The peer manager that owns this worker
              * @param peer_fd The file descriptor of the socket this worker will listen on
              * @param peer_ipv4 The assigned peer's IP address
              * @param work_rate The timespan between peer worker loop iterations
              * @param close_fd_on_completion Whether to close the socket file descriptor when this worker completes its work thread
              */
-            PeerWorker(int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion);
+            PeerWorker(PeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion);
 
             /**
              * Cleans up resources used by this peer worker
              */
             virtual ~PeerWorker();
+
+            /**
+             * Checks whether this peer worker has been signaled to stop, or is in the midst of stopping
+             * @return true if this peer worker has already been, or does not need to be, signaled to stop; otherwise, false
+             */
+            bool is_stopping();
 
             /**
              * Checks whether this peer worker has completed its work with its assigned peer
@@ -86,8 +98,9 @@ namespace peer_to_peer
 
             /**
              * Signals to this peer worker that it should terminate ASAP. Shuts down the socket if it hasn't been already.
+             * @param reason The cause of the shutdown of this worker
              */
-            void signal_to_stop();
+            void signal_to_stop(worker_shutdown_reason reason);
 
             /**
              * Blocks the remaining thread until this peer worker has completed
@@ -114,6 +127,12 @@ namespace peer_to_peer
             bool killswitch_activated();
 
             /**
+             * Performs any initialization work before beginning the message reception loop (but after the connection to the peer is established)
+             * @return true if this worker should go ahead and begin the message reception loop, or false if it should cancel instead
+             */
+            virtual bool init_worker();
+
+            /**
              * Handles a situation where no bytes were received from this peer worker's assigned peer
              * @return true, if the peer worker loop should continue listening for messages, or false to terminate the worker thread
              */
@@ -134,7 +153,7 @@ namespace peer_to_peer
             virtual void handle_reception_error(int error_code);
 
             /**
-             * Handles a situation where the peer worker is being shutdown, either due to a sudden disconnection or because the peer worker was signaled to stop externally
+             * Handles a situation where the peer worker is being shutdown
              */
             virtual void handle_shutdown();
     };

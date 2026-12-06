@@ -2,26 +2,30 @@
 
 #include "util/networking/misc.hpp"
 #include "util/misc.hpp"
+#include "util/networking/peer_manager.hpp"
 
 // Unix Specification
-#include <optional>
 #include <string>
 #include <system_error>
 #include <unistd.h>
 
 using namespace std;
 
+using PeerWorker = peer_to_peer::PeerManager::PeerWorker;
+
 namespace peer_to_peer
 {
     ///
-    PeerWorker::PeerWorker(int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion) :
+    PeerWorker::PeerWorker(PeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion) :
+        manager(manager),
         peer_fd(peer_fd),
         peer_address(ip_addr_str(peer_ipv4)),
         peer_port(peer_ipv4.sin_port),
         work_rate(work_rate),
         close_fd_on_completion(close_fd_on_completion),
         completed(false),
-        killswitch()
+        killswitch(),
+        shutdown_reason(worker_shutdown_reason::NO_SHUTDOWN)
     {
         this -> work_thread = new thread(&PeerWorker::work, this);
         this -> work_thread -> detach();
@@ -35,7 +39,7 @@ namespace peer_to_peer
     {
         if(!this -> completed)
         {
-            this -> signal_to_stop();
+            this -> signal_to_stop(worker_shutdown_reason::DESTRUCTOR);
         }
         this -> wait_for_completion();
 
@@ -43,18 +47,20 @@ namespace peer_to_peer
     }
 
     ///
+    bool PeerWorker::is_stopping() {
+        return (
+            this -> shutdown_reason != NO_SHUTDOWN ||
+            this -> killswitch.load()
+        ) && !this -> completed; 
+    }
+
+    ///
     bool PeerWorker::is_complete() { return this -> completed; }
 
     ///
-    void PeerWorker::signal_to_stop()
+    void PeerWorker::signal_to_stop(worker_shutdown_reason reason)
     {
-        //int peer_fd = this -> peer_fd.load();
-        //if(peer_fd != -1)
-        //{
-        //    if(shutdown(peer_fd, SHUT_RD) == 0)
-        //        this -> peer_fd.store(-1);
-        //}
-        
+        this -> shutdown_reason = reason;
         if(!this -> killswitch.load() && !this -> completed)
             this -> killswitch.store(true);
     }
@@ -70,36 +76,48 @@ namespace peer_to_peer
     ///
     void PeerWorker::work()
     {
-        char message_buffer[MAX_MESSAGE_BUFFER_SIZE];
-        while(!(this -> killswitch.load()))
+        if(this -> init_worker())
         {
-            this_thread::sleep_for(this -> work_rate);
+            char message_buffer[MAX_MESSAGE_BUFFER_SIZE];
+            while(!(this -> killswitch.load()))
+            {
+                this_thread::sleep_for(this -> work_rate);
 
-            fill_n(message_buffer, MAX_MESSAGE_BUFFER_SIZE, '\0');
-            int recvBytes = recv(this -> peer_fd, message_buffer, sizeof(message_buffer)-1, 0);
-            bool continue_work = false;
-            
-            if (recvBytes == 0)
-            {
-                continue_work = this -> handle_no_message();
+                fill_n(message_buffer, MAX_MESSAGE_BUFFER_SIZE, '\0');
+                int recvBytes = recv(this -> peer_fd, message_buffer, sizeof(message_buffer)-1, 0);
+                bool continue_work = false;
+
+                if (recvBytes == 0)
+                {
+                    continue_work = this -> handle_no_message();
+                    if(!continue_work)
+                        this -> shutdown_reason = worker_shutdown_reason::SELF_NO_MESSAGE;
+                }
+                else if(recvBytes > 0)
+                {
+                    continue_work = this -> handle_received_message(message_buffer, recvBytes);
+                    if(!continue_work)
+                        this -> shutdown_reason = worker_shutdown_reason::SELF_HANDLED_MESSAGE;
+                }
+                else
+                {
+                    int error_code = errno;
+                    this -> handle_reception_error(error_code);
+                    this -> shutdown_reason = worker_shutdown_reason::SELF_RECEPTION_ERROR;
+                    _debug_print("Stopping peer worker.");
+                    break;
+                }
+
+                if(!continue_work)
+                {
+                    _debug_print("Stopping peer worker.");
+                    break;
+                }
             }
-            else if(recvBytes > 0)
-            {
-                continue_work = this -> handle_received_message(message_buffer, recvBytes);
-            }
-            else
-            {
-                int error_code = errno;
-                this -> handle_reception_error(error_code);
-                _debug_print("Stopping peer worker.");
-                break;
-            }
-            
-            if(!continue_work)
-            {
-                _debug_print("Stopping peer worker.");
-                break;
-            }
+        }
+        else
+        {
+            this -> shutdown_reason = worker_shutdown_reason::SELF_CANCELLED;    
         }
 
         this -> handle_shutdown();
@@ -122,6 +140,13 @@ namespace peer_to_peer
 
     ///
     bool PeerWorker::killswitch_activated() { return this -> killswitch.load(); }
+
+    ///
+    bool PeerWorker::init_worker()
+    {
+        _debug_print("Initializing worker assigned to peer " + this -> peer_address + ".");
+        return true;
+    }
 
     ///
     bool PeerWorker::handle_received_message(const char* message_buffer, size_t message_len)

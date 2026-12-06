@@ -1,6 +1,5 @@
 #pragma once
 
-#include "util/networking/peer_worker.hpp"
 #include "util/misc.hpp"
 
 // C++ Standard Library
@@ -41,6 +40,50 @@ namespace peer_to_peer
     
             /// The default time between iterations of the peer thread management loop
             static constexpr loop_rate_t DEFAULT_PEER_MANAGE_DELAY = 10ms;
+
+            /**
+             * An object that handles a peer as managed by a peer manager
+             */
+            class PeerWorker;
+
+            /**
+             * The possible reasons a worker is shutdown
+             */
+            enum worker_shutdown_reason
+            {
+                /// The worker hasn't actually shutdown yet
+                NO_SHUTDOWN = 0,
+
+
+                /// The worker shutdown of its own volition
+                SELF = 0b01,
+
+                /// The worker shutdown on its own before it could await its first message from its assigned peer
+                SELF_CANCELLED = 0b0001 << 2 | SELF,
+
+                /// The worker shutdown on its own after receiving no message from its assigned peer
+                SELF_NO_MESSAGE = 0b0010 << 2 | SELF,
+
+                /// The worker shutdown on its own after handling a message it received
+                SELF_HANDLED_MESSAGE = 0b0100 << 2 | SELF,
+
+                /// The worker shutdown due to an error receiving a message from its assigned peer
+                SELF_RECEPTION_ERROR = 0b1000 << 2 | SELF,
+
+
+                /// The worker was shutdown by the manager that owned it
+                MANAGER = 0b10,
+
+                /// The manager's global killswitch was activated
+                MANAGER_GLOBAL = 0b01 << 2 | MANAGER,
+
+                /// The manager manually initiated the killswitch for the worker
+                MANAGER_MANUAL = 0b10 << 2 | MANAGER,
+
+
+                /// The worker's destructor was called before it was signaled to stop
+                DESTRUCTOR = 0b01 << 2
+            };
 
         private:
             /// The port this peer manager will listen for connections on
@@ -158,6 +201,12 @@ namespace peer_to_peer
              * @param error_code The memory location to store the error code, if the connection attempt fails
              */
             bool try_open_peer_connection(sockaddr_in peer_ipv4, int* error_code);
+
+            /**
+             * Manually shuts down a peer connection
+             * @param peer_ipv4 The IPv4 address of the peer
+             */
+            void close_peer_connection(sockaddr_in peer_ipv4);
 
             /**
              * Stops this peer manager's listening thread

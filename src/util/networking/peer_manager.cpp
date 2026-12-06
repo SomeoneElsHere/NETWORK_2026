@@ -1,10 +1,12 @@
 #include "peer_manager.hpp"
+#include "peer_worker.hpp"
 
 #include "util/networking/misc.hpp"
 #include "util/misc.hpp"
 
 // C++ Standard Library
 #include <cstdint>
+#include <mutex>
 
 // Unix Specification
 #include <sys/socket.h>
@@ -87,11 +89,8 @@ namespace peer_to_peer
                     peer_connection connection = connected_peers[i].value();
                     PeerWorker* peer_worker = connection.worker;
 
-                    if(this -> killswitch.load())
-                    {
-                        peer_worker -> signal_to_stop();
-                        peer_worker -> wait_for_completion();
-                    }
+                    if(this -> killswitch.load() && !peer_worker -> is_stopping())
+                        peer_worker -> signal_to_stop(worker_shutdown_reason::MANAGER_GLOBAL);
 
                     if(peer_worker -> is_complete())
                     {
@@ -106,7 +105,6 @@ namespace peer_to_peer
                         _debug_print("Clearing peer data for slot " + to_string(i) + ".");
                         delete peer_worker;
                         peer_worker = nullptr;
-                        connection.worker = nullptr;
                         connected_peers[i] = nullopt;
 
                         // Update next peer slot if a lower one is available
@@ -318,6 +316,49 @@ namespace peer_to_peer
     }
 
     ///
+    void PeerManager::close_peer_connection(sockaddr_in peer_ipv4)
+    {
+        // Guard against other threads manipulating peer slots/data
+        mutex guardian;
+        guardian.lock();
+
+        auto peer_index_it = this -> ip_index_mappings.find(ip_addr_str(peer_ipv4));
+        if(peer_index_it == ip_index_mappings.end())
+        {
+            guardian.unlock();
+            return;
+        }
+        int peer_index = peer_index_it -> second;
+
+        optional<peer_connection>& connection = this -> connected_peers[peer_index];
+        if(!connection.has_value())
+        {
+            guardian.unlock();
+            return;
+        }
+
+        PeerWorker* peer_worker = connection -> worker;
+
+        peer_worker -> signal_to_stop(worker_shutdown_reason::MANAGER_MANUAL);
+        peer_worker -> wait_for_completion();
+
+        ip_index_mappings.erase(peer_worker -> peer_address);
+
+        // Delete peer connection data and free slot
+        
+        _debug_print("Clearing peer data for slot " + to_string(peer_index) + ".");
+        delete peer_worker;
+        peer_worker = nullptr;
+        connected_peers[peer_index] = nullopt;
+
+        // Update next peer slot if a lower one is available
+        if(next_peer_index.load() > peer_index)
+            next_peer_index.store(peer_index);
+
+        guardian.unlock();
+    }
+
+    ///
     void PeerManager::stop_listening()
     {
         if(this -> listen_sockfd < 0)
@@ -338,7 +379,7 @@ namespace peer_to_peer
     }
 
     ///
-    PeerWorker* PeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
+    PeerManager::PeerWorker* PeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
     {
         return nullptr;
     }

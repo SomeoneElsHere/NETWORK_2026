@@ -1,5 +1,6 @@
 #pragma once
 
+#include "tracker/tracker.hpp"
 #include "util/networking/peer_worker.hpp"
 
 // C++ Standard Library
@@ -32,10 +33,8 @@ namespace peer_to_peer
     static const string COMMAND_TRACKER_UPDATE = "updatetracker";
     static constexpr char CMDCH_TRACKER_UPDATE = 'u';
 
-    /**
-     * A worker that is assigned by a tracker to handle a message from a peer
-     */
-    class TrackerWorker : public PeerWorker
+    ///
+    class TrackerPeerManager::TrackerWorker : public PeerManager::PeerWorker
     {
         public:
             /// The time between iterations of the work thread loop
@@ -56,12 +55,12 @@ namespace peer_to_peer
         public:
             /**
              * Creates a new worker
-             * @param shared_directory The directory to store tracker files in
+             * @param manager The tracker peer manager that manages this worker
              * @param peer_fd The file descriptor of the socket this worker will listen on
              * @param peer_ipv4 The assigned peer's IP address
              * @param close_fd_on_completion Whether to close the socket file descriptor when this worker completes its work thread
              */
-            TrackerWorker(const string shared_directory, int peer_fd, const sockaddr_in& peer_ipv4, bool close_fd_on_completion);
+            TrackerWorker(TrackerPeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, bool close_fd_on_completion);
 
             /**
              * Cleans up resources utilized by this worker
@@ -75,6 +74,12 @@ namespace peer_to_peer
             string get_peer_str();
 
         protected:
+            /**
+             * Retrieves the tracker peer manager of this worker
+             * @return The peer manager of this worker, cast as a TrackerPeerManager.
+             */
+            TrackerPeerManager* get_manager() { return dynamic_cast<TrackerPeerManager*>(this -> manager); }
+
             /**
              * Handles a message received from this tracker peer worker's assigned peer
              * @param message_buffer A pointer to the buffer the message is stored in
