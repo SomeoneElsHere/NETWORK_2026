@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 using namespace std;
 
@@ -24,6 +25,26 @@ namespace peer_to_peer
     /// The result string for a command that failed for a non-file-related reason
     static const string COMMAND_RESULT_FAIL = "fail";
 
+    /// A command issued by a user and parsed from a string
+    typedef struct command_instance
+    {
+        /// The name of the command that was sent
+        string name;
+
+        /// A pointer to the arguments of the command that were sent
+        vector<string> arguments;
+
+    } command_instance;
+
+    /**
+     * Attempts to parse a command instance from a raw char buffer
+     * @param buffer The buffer to attempt to parse a command instance from
+     * @param length The length of the buffer
+     * @param out_command The memory location to store the parsed command instance; pass nullptr to skip creation of the command instance
+     * @return true if the span of characters contained in the specified buffer and length follows the expected format of a command string (<command_name args...>); otherwise, false
+     */
+    bool try_get_command(const char buffer[], size_t length, command_instance* out_command);
+
     /**
      * Attempts to parse a command string from a raw char buffer
      * @param buffer The buffer to attempt to parse a command string from
@@ -33,15 +54,15 @@ namespace peer_to_peer
      */
     bool try_get_command_str(const char buffer[], size_t length, string* out_cmd_str);
 
-     /**
-      * Utility method used to compare a command string with a given command name
-      * @param command_str The user-provided command string to check
-      * @param command_name The name of the command being checked for
-      * @param out_cutoff_index The memory location to store the index in the specified command string at which the first character after all characters in the specified command name occur.
-      * Stores 0 if the command name was not found.
-      * Does not store anything if nullptr is passed.
-      * @return true if the command string starts with the specified command name; otherwise, false
-      */
+    /**
+     * Utility method used to compare a command string with a given command name
+     * @param command_str The user-provided command string to check
+     * @param command_name The name of the command being checked for
+     * @param out_cutoff_index The memory location to store the index in the specified command string at which the first character after all characters in the specified command name occur.
+     * Stores 0 if the command name was not found.
+     * Does not store anything if nullptr is passed.
+     * @return true if the command string starts with the specified command name; otherwise, false
+     */
     bool command_compare(const string& command_str, const string& command_name, size_t* out_cutoff_index);
 
     /* Adapted from Jankatay's "util.hpp" */

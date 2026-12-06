@@ -1,9 +1,9 @@
 #include "test_macros.hpp"
 
-#include "file_transfer.cpp"
 #include "md5_strings.cpp"
 #include "peer_management.cpp"
 #include "tracker_file_io.cpp"
+#include "file_segmentation.cpp"
 
 #include <map>
 #include <string>
@@ -25,22 +25,44 @@ int md5_strings();
 /// Program used for testing utility methods and other code without peer/tracker
 int main()
 {
-    PROMPT("Enter test: ");
-    if(TEST_FUNCTIONS.find(input) == TEST_FUNCTIONS.end())
+    try
     {
-        string err_msg = "Invalid test function name. Valid test functions include:\n";
-
-        bool needs_sep = false;
-        for(auto key_pair = TEST_FUNCTIONS.begin(); key_pair != TEST_FUNCTIONS.end(); key_pair++)
+        while(true)
         {
-            if(needs_sep)
-                err_msg += ",\n";
+            PROMPT("Enter test (or 'exit' to exit): ");
 
-            err_msg += key_pair -> first;
-            needs_sep = true;
+            if(input == "exit")
+                break;
+            else if(TEST_FUNCTIONS.find(input) == TEST_FUNCTIONS.end())
+            {
+                string err_msg = "Invalid test function name. Valid test functions include:\n";
+
+                bool needs_sep = false;
+                for(auto key_pair = TEST_FUNCTIONS.begin(); key_pair != TEST_FUNCTIONS.end(); key_pair++)
+                {
+                    if(needs_sep)
+                        err_msg += ",\n";
+
+                    err_msg += key_pair -> first;
+                    needs_sep = true;
+                }
+                cerr << err_msg << endl;
+                return 255;
+            }
+            int return_code = TEST_FUNCTIONS.find(input) -> second();
+            cout << "Return code was " << return_code << endl;
         }
-        cerr << err_msg << endl;
-        return 255;
+
+        return 0;
     }
-    return TEST_FUNCTIONS.find(input) -> second();
+    catch(exception e)
+    {
+        cerr << "An exception occurred: " << e.what() << endl;
+        return 254;
+    }
+    catch(...)
+    {
+        cerr << "An unknown fatal error occurred." << endl;
+        return 253;
+    }
 }

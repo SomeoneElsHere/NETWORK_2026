@@ -99,7 +99,7 @@ endif
 
 # Copy extra files to build directory
 $(DIR_BUILD_PROGRAM)/%: $(DIR_COPY_PROGRAM)/% | $(DIR_BUILD_PROGRAM)
-	cp $< $@
+	cp -r $< $@
 
 # Ensure build directory exists
 $(DIR_BUILD_PROGRAM): 

@@ -5,9 +5,7 @@
 #include "util/networking/peer_worker.hpp"
 #include "util/misc.hpp"
 
-#include <fstream>
 #include <iostream>
-#include <optional>
 #include <string>
 
 #include <netinet/in.h>

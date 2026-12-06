@@ -14,9 +14,6 @@ namespace peer_to_peer
 {
     /// The maximum number of bytes in a message to be transferred from machine to machine
     static constexpr int16_t MAX_MESSAGE_BUFFER_SIZE = 255;
-
-    /// The maximum number of bytes in a file segment to be transferred from machine to machine
-    static constexpr int16_t MAX_CHUNK_SIZE = 1024;
     
     /// The default port used by the tracker server for listening
     static constexpr uint16_t TRACKER_PORT = 10101;

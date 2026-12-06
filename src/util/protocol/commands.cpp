@@ -1,9 +1,37 @@
 #include "commands.hpp"
 
+#include "util/strings.hpp"
+
 using namespace std;
 
 namespace peer_to_peer
 {
+    ///
+    bool try_get_command(const char buffer[], size_t length, command_instance* out_command)
+    {
+        string cmd_str;
+        if(try_get_command_str(buffer, length, &cmd_str))
+        {
+            vector<string> raw_args;
+            if(str_to_args(cmd_str, raw_args) && raw_args.size() > 0)
+            {
+                if(out_command != nullptr)
+                {
+                    string name = raw_args[0];
+                    raw_args.erase(raw_args.begin());
+                    *out_command = std::move(command_instance{
+                        name,
+                        raw_args
+                    });
+                }
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     ///
     bool try_get_command_str(const char buffer[], size_t length, string* out_cmd_str)
     {
