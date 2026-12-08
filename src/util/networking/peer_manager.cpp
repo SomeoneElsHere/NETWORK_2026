@@ -71,7 +71,6 @@ namespace peer_to_peer
     {
         _debug_print("Peer management thread activated.");
 
-        mutex guardian;
         bool foundActiveConnection = true;
 
         // Ensure that no more active connections need to be handled before shutting this thread off
@@ -95,7 +94,7 @@ namespace peer_to_peer
                     if(peer_worker -> is_complete())
                     {
                         // Guard against main thread/peer threads manipulating peer slots/data
-                        guardian.lock();
+                        this -> connection_mutex.lock();
                         
                         ip_index_mappings.erase(peer_worker -> peer_address);
 
@@ -111,7 +110,7 @@ namespace peer_to_peer
                         if(next_peer_index.load() > i)
                             next_peer_index.store(i);
 
-                        guardian.unlock();
+                        this -> connection_mutex.unlock();
                     }
                 }
                 else
@@ -213,16 +212,9 @@ namespace peer_to_peer
             //sockaddr_client.sin_addr = addr;
             //sockaddr_client.sin_port = this -> listen_port;
             
-            sockaddr_in sockaddr_client; //where the addr of an IP from a client is stored
-            try_create_socket_address(
-                this -> listen_port,
-                nullopt,
-                &sockaddr_client,
-                nullptr
-            );
-
+            sockaddr_in sockaddr_client{}; // the accepted peer's address is stored here by accept()
             int errcode = 0;
-            _debug_print("Received peer connection attempt from " + ip_addr_str(sockaddr_client) + "!");
+            _debug_print("Received peer connection attempt!");
             if(this -> try_open_peer_connection(sockaddr_client, &errcode))
             {
                 continue;
@@ -252,7 +244,6 @@ namespace peer_to_peer
         }
 
         this -> peer_listener = new thread(&PeerManager::listen_for_peers, this, on_error, listen_rate);
-        this -> peer_listener -> detach();
         return true;
     }
 
@@ -265,8 +256,7 @@ namespace peer_to_peer
         if(this -> next_peer_index.load() == this -> max_peer_count)
             return false;
 
-        socklen_t sockklen;
-        sockklen = 4;
+        socklen_t sockklen = sizeof(peer_ipv4); // must be the size of the address storage so accept() can fill it fully
 
         int peer_fd = accept(
             this -> listen_sockfd,
@@ -277,13 +267,19 @@ namespace peer_to_peer
         if(fails_with_errno(peer_fd < 0, error_code))
             return false;    
 
-        mutex slot_guard;
-        slot_guard.lock();
+        this -> connection_mutex.lock();
+        if(this -> next_peer_index.load() >= this -> max_peer_count)
+        {
+            this -> connection_mutex.unlock();
+            shutdown(peer_fd, SHUT_RDWR);
+            return false;
+        }
+
         int peer_index = next_peer_index.load();
         PeerWorker* peer_worker = this -> create_new_worker(peer_fd, peer_ipv4);
         if(peer_worker == nullptr)
         {
-            slot_guard.unlock();
+            this -> connection_mutex.unlock();
             shutdown(peer_fd, SHUT_RDWR);
             return false;
         }
@@ -295,7 +291,7 @@ namespace peer_to_peer
 
         if(this -> ip_index_mappings.find(peer_worker -> peer_address) == ip_index_mappings.end()) //does the IP already exist?
         {
-            ip_index_mappings[peer_worker -> peer_address] = peer_fd; //if not, create new handle for IP
+            ip_index_mappings[peer_worker -> peer_address] = peer_index; //if not, create new lookup for the IP (maps to the peer's slot index)
         }
 
         this -> connected_peers[peer_index] = new_connection;
@@ -303,29 +299,29 @@ namespace peer_to_peer
         new_connection -> DEBUG_peerarray_index = peer_index;
         _debug_print("Opened peer connection on slot " + to_string(peer_index) + ".");
 
-        // Find the next available slot for a peer connection
+        // Find the next available slot for a peer connection (bounded so the slots array is never overrun)
         do
         {
             peer_index ++;
         }
-        while(this -> connected_peers[peer_index].has_value());
+        while(peer_index < (int)this -> max_peer_count && this -> connected_peers[peer_index].has_value());
         this -> next_peer_index.store(peer_index);
 
-        slot_guard.unlock();
+        this -> connection_mutex.unlock();
         return true;
     }
 
     ///
     void PeerManager::close_peer_connection(sockaddr_in peer_ipv4)
     {
-        // Guard against other threads manipulating peer slots/data
-        mutex guardian;
-        guardian.lock();
+        // Signal the peer's worker to stop; the peer connection management
+        // thread is the single place where workers are disposed of
+        this -> connection_mutex.lock();
 
         auto peer_index_it = this -> ip_index_mappings.find(ip_addr_str(peer_ipv4));
         if(peer_index_it == ip_index_mappings.end())
         {
-            guardian.unlock();
+            this -> connection_mutex.unlock();
             return;
         }
         int peer_index = peer_index_it -> second;
@@ -333,29 +329,14 @@ namespace peer_to_peer
         optional<peer_connection>& connection = this -> connected_peers[peer_index];
         if(!connection.has_value())
         {
-            guardian.unlock();
+            this -> connection_mutex.unlock();
             return;
         }
 
         PeerWorker* peer_worker = connection -> worker;
+        this -> connection_mutex.unlock();
 
         peer_worker -> signal_to_stop(worker_shutdown_reason::MANAGER_MANUAL);
-        peer_worker -> wait_for_completion();
-
-        ip_index_mappings.erase(peer_worker -> peer_address);
-
-        // Delete peer connection data and free slot
-        
-        _debug_print("Clearing peer data for slot " + to_string(peer_index) + ".");
-        delete peer_worker;
-        peer_worker = nullptr;
-        connected_peers[peer_index] = nullopt;
-
-        // Update next peer slot if a lower one is available
-        if(next_peer_index.load() > peer_index)
-            next_peer_index.store(peer_index);
-
-        guardian.unlock();
     }
 
     ///

@@ -19,6 +19,7 @@ namespace peer_to_peer::tracker
 
         uint16_t intPort;
         string strDirectory;
+        int deadPeerTimeout = 900;
         try
         {
             string strPort;
@@ -29,6 +30,11 @@ namespace peer_to_peer::tracker
 
             // Shared Directory
             getline(fileStream, strDirectory);
+
+            // Dead peer timeout (optional third line; 15 minutes by default per the specification)
+            string strTimeout;
+            if(getline(fileStream, strTimeout) && !strTimeout.empty())
+                deadPeerTimeout = stoi(strTimeout);
         }
         catch (...) 
         {
@@ -40,7 +46,8 @@ namespace peer_to_peer::tracker
         fileStream.close();
         return TrackerServerConfig{
             intPort,
-            strDirectory
+            strDirectory,
+            deadPeerTimeout
         };
     }
 }

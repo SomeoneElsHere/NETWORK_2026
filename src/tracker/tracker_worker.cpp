@@ -6,6 +6,7 @@
 #include "util/networking/peer_worker.hpp"
 #include "util/protocol/commands.hpp"
 #include "util/protocol/tracker_files.hpp"
+#include "util/md5.hpp"
 #include "util/misc.hpp"
 #include "util/strings.hpp"
 
@@ -30,10 +31,13 @@ using namespace peer_to_peer;
 
 using TrackerWorker = peer_to_peer::TrackerPeerManager::TrackerWorker;
 
+/// Mutex shared by all tracker workers, used to keep tracker file reads/writes consistent
+static mutex g_tracker_file_mutex;
+
 namespace peer_to_peer
 {
     ///
-    TrackerWorker::TrackerWorker(TrackerPeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, bool close_fd_on_completion) :
+    TrackerWorker::TrackerWorker(TrackerPeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, int dead_peer_timeout, bool close_fd_on_completion) :
         PeerWorker(
             manager,
             peer_fd,
@@ -41,7 +45,12 @@ namespace peer_to_peer
             PeerWorker::DEFAULT_WORK_RATE,
             close_fd_on_completion
         ),
-        shared_directory(manager -> shared_directory) {}
+        shared_directory(manager -> shared_directory),
+        dead_peer_timeout(dead_peer_timeout)
+    {
+        // The work thread is started only now that this worker is fully constructed
+        this -> start_work();
+    }
 
     ///
     TrackerWorker::~TrackerWorker() {}
@@ -125,17 +134,17 @@ namespace peer_to_peer
                     }
                 }
                 break;
-            //case CMDCH_TRACKER_UPDATE:
-            //    if(command_compare(command_str, COMMAND_TRACKER_UPDATE, &args_ind))
-            //    {
-            //        vector<string> arguments;
-            //        if(str_to_args(command_str.substr(args_ind), arguments))
-            //        {
-            //            this -> handle_update_tracker(arguments);
-            //            return true;
-            //        }
-            //    }
-            //    break;
+            case CMDCH_TRACKER_UPDATE:
+                if(command_compare(command_str, COMMAND_TRACKER_UPDATE, &args_ind))
+                {
+                    vector<string> arguments;
+                    if(str_to_args(command_str.substr(args_ind), arguments))
+                    {
+                        this -> handle_update_tracker(arguments);
+                        return true;
+                    }
+                }
+                break;
         }
 
         // Command string did not start with a valid command
@@ -163,8 +172,8 @@ namespace peer_to_peer
             num ++;
         }
 
-        // <REP END>
-        message = encapsulate(COMMAND_RESPONSE_PREFIX + "END");
+        // <REP LIST END> (the specification's terminator for the LIST reply block)
+        message = encapsulate(COMMAND_RESPONSE_PREFIX + "LIST END");
         send_string(this -> get_peer_socket_fd(), message);
 
         cout << ("Peer " + this -> get_peer_str() + " requested tracker file list.") << endl;
@@ -173,12 +182,41 @@ namespace peer_to_peer
     ///
     void TrackerWorker::handle_get_tracker(const string& filename)
     {
-        string message = encapsulate(COMMAND_RESPONSE_PREFIX + " GET BEGIN");
+        // The specification's message is "<GET filename.track>"; accept the
+        // requested filename with or without the .track extension
+        string tracker_name = filename;
+        const string& ext = TrackerFile::FILE_EXTENSION;
+        if(tracker_name.size() < ext.size() || tracker_name.compare(tracker_name.size() - ext.size(), ext.size(), ext) != 0)
+            tracker_name += ext;
 
-        //send_string(this -> peer_fd, "GET '" + filename + "' REQUESTED");
-        //_debug_print("GET: '" + filename + "'");
+        g_tracker_file_mutex.lock();
+        ifstream file(this -> shared_directory + "/" + tracker_name, ios::binary);
+        if(!file.is_open())
+        {
+            g_tracker_file_mutex.unlock();
+            // The specification defines no reply for a failed GET; "<GET fail>"
+            // mirrors the other commands' failure replies (documented assumption)
+            send_string(this -> get_peer_socket_fd(), encapsulate("GET " + COMMAND_RESULT_FAIL));
+            cout << "Peer " + this -> get_peer_str() + " requested tracker file for '" + tracker_name + "', but it could not be found." << endl;
+            return;
+        }
 
-        cout << ("Peer " + this -> get_peer_str() + " requested tracker file for '" + filename + "'.") << endl;
+        // Tracker files are small; read the entire file into memory
+        string contents((istreambuf_iterator<char>(file)), istreambuf_iterator<char>());
+        file.close();
+        g_tracker_file_mutex.unlock();
+
+        // The specification's "FileMD5" is taken to mean the MD5 checksum of the
+        // tracker file content sent, so the peer can verify the reply's integrity
+        string checksum = md5_of_string(contents).value_or("");
+
+        string reply = encapsulate(COMMAND_RESPONSE_PREFIX + "GET BEGIN")
+                     + contents
+                     + (contents.empty() || contents.back() != '\n' ? "\n" : "")
+                     + encapsulate(COMMAND_RESPONSE_PREFIX + "GET END " + checksum);
+        send_string(this -> get_peer_socket_fd(), reply);
+
+        cout << "Peer " + this -> get_peer_str() + " requested tracker file for '" + tracker_name + "' (" + to_string(contents.size()) + " bytes sent)." << endl;
     }
 
     ///
@@ -215,9 +253,8 @@ namespace peer_to_peer
         {
             bool success = false;
 
-            /* Jankatay came up with the idea to use a mutex here */
-            mutex guardian;
-            guardian.lock();
+            // All workers share one mutex so that tracker files are never written concurrently
+            g_tracker_file_mutex.lock();
 
             ofstream tf_str(tf_filename);
             if(tf_obj.try_write_to_stream(tf_str))
@@ -227,13 +264,93 @@ namespace peer_to_peer
             }
             tf_str.close();
 
-            guardian.unlock();
+            g_tracker_file_mutex.unlock();
 
             if(success)
+            {
+                cout << "Tracker file \"" + args[0] + TrackerFile::FILE_EXTENSION + "\" created for " + args[4] + ":" + args[5] + "." << endl;
                 return;
+            }
         }
         
         this -> send_result_string(COMMAND_TRACKER_CREATE, COMMAND_RESULT_FAIL);
         return;
+    }
+
+    ///
+    void TrackerWorker::handle_update_tracker(const vector<string>& ut_args)
+    {
+        // Specification: <updatetracker filename start_bytes end_bytes ip-address port-number>
+        if(ut_args.size() != 5)
+        {
+            string fail_name = ut_args.empty() ? "?" : ut_args[0];
+            this -> send_result_string(COMMAND_TRACKER_UPDATE + " " + fail_name, COMMAND_RESULT_FAIL);
+            _debug_print("Malformed updatetracker command.");
+            return;
+        }
+
+        const string& filename = ut_args[0];
+
+        // Rearrange the arguments into the order try_parse_peer_from_ut_args expects (ip, port, start, end).
+        // The parsed PeerInfo receives the current system timestamp, as the specification requires.
+        PeerInfo peer;
+        vector<string> reordered{ut_args[3], ut_args[4], ut_args[1], ut_args[2]};
+        if(!try_parse_peer_from_ut_args(reordered, &peer))
+        {
+            this -> send_result_string(COMMAND_TRACKER_UPDATE + " " + filename, COMMAND_RESULT_FAIL);
+            _debug_print("Malformed updatetracker arguments.");
+            return;
+        }
+
+        g_tracker_file_mutex.lock();
+
+        // The tracker file must already exist
+        string tf_filename = this -> shared_directory + "/" + filename + TrackerFile::FILE_EXTENSION;
+        ifstream tf_in(tf_filename);
+        TrackerFile tf_obj;
+        if(!tf_in.is_open() || !TrackerFile::try_parse_from_stream(tf_in, &tf_obj))
+        {
+            if(tf_in.is_open())
+                tf_in.close();
+            g_tracker_file_mutex.unlock();
+            this -> send_result_string(COMMAND_TRACKER_UPDATE + " " + filename, COMMAND_RESULT_FILE_ERROR);
+            cout << "updatetracker for \"" + filename + "\" rejected: no such tracker file." << endl;
+            return;
+        }
+        tf_in.close();
+
+        // Remove the entries of dead peers (no update received within the timeout), per the specification
+        time_t now = time(nullptr);
+        for(const PeerInfo& listed_peer : tf_obj.get_peers())
+        {
+            if((now - listed_peer.time_stamp) > this -> dead_peer_timeout)
+            {
+                tf_obj.try_remove_peer(listed_peer.addr, listed_peer.port);
+                cout << "Peer " + listed_peer.addr + ":" + to_string(listed_peer.port) + " removed from \"" + filename + "\" (timed out)." << endl;
+            }
+        }
+
+        // Update the entry if this peer is already listed (refreshing its timestamp);
+        // otherwise, create a new entry for it
+        if(!tf_obj.try_update_peer(peer))
+            tf_obj.try_add_peer(peer);
+
+        ofstream tf_out(tf_filename, ios::trunc);
+        bool written = tf_out.is_open() && tf_obj.try_write_to_stream(tf_out);
+        if(tf_out.is_open())
+            tf_out.close();
+
+        g_tracker_file_mutex.unlock();
+
+        if(!written)
+        {
+            this -> send_result_string(COMMAND_TRACKER_UPDATE + " " + filename, COMMAND_RESULT_FAIL);
+            cout << "Failed to write tracker file \"" + filename + TrackerFile::FILE_EXTENSION + "\"." << endl;
+            return;
+        }
+
+        this -> send_result_string(COMMAND_TRACKER_UPDATE + " " + filename, COMMAND_RESULT_SUCCESS);
+        cout << "Tracker file \"" + filename + TrackerFile::FILE_EXTENSION + "\" updated by " + peer.addr + ":" + to_string(peer.port)
+             + " (bytes " + to_string(peer.start_byte) + "-" + to_string(peer.end_byte) + ")." << endl;
     }
 }

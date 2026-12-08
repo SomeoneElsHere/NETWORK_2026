@@ -17,6 +17,9 @@ namespace peer_to_peer::tracker
 
         /// The name of the shared folder
         string shared_directory;
+
+        /// The number of seconds without an updatetracker before a peer is considered dead (15 minutes by default)
+        int dead_peer_timeout_seconds;
     } TrackerServerConfig;
 
     /**

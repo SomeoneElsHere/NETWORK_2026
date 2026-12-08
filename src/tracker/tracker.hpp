@@ -27,6 +27,9 @@ namespace peer_to_peer
         private:
             /// A reference to the string containing the directory this tracker peer manager stores files in
             const string& shared_directory;
+
+            /// The number of seconds without an updatetracker before a peer is considered dead
+            const int dead_peer_timeout;
         
         public:
             /**

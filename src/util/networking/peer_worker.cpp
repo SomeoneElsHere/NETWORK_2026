@@ -27,11 +27,18 @@ namespace peer_to_peer
         killswitch(),
         shutdown_reason(worker_shutdown_reason::NO_SHUTDOWN)
     {
-        this -> work_thread = new thread(&PeerWorker::work, this);
-        this -> work_thread -> detach();
-        
+        this -> work_thread = nullptr;
         this -> lock = new mutex();
         this -> killswitch.store(false);
+    }
+
+    ///
+    void PeerWorker::start_work()
+    {
+        if(this -> work_thread != nullptr)
+            return;
+
+        this -> work_thread = new thread(&PeerWorker::work, this);
     }
 
     ///
@@ -63,6 +70,11 @@ namespace peer_to_peer
         this -> shutdown_reason = reason;
         if(!this -> killswitch.load() && !this -> completed)
             this -> killswitch.store(true);
+
+        // Shut the socket down so a work thread blocked in recv() wakes up and can terminate
+        int peer_fd = this -> peer_fd.load();
+        if(peer_fd >= 0)
+            shutdown(peer_fd, SHUT_RDWR);
     }
 
     ///
@@ -81,8 +93,6 @@ namespace peer_to_peer
             char message_buffer[MAX_MESSAGE_BUFFER_SIZE];
             while(!(this -> killswitch.load()))
             {
-                this_thread::sleep_for(this -> work_rate);
-
                 fill_n(message_buffer, MAX_MESSAGE_BUFFER_SIZE, '\0');
                 int recvBytes = recv(this -> peer_fd, message_buffer, sizeof(message_buffer)-1, 0);
                 bool continue_work = false;
@@ -113,6 +123,9 @@ namespace peer_to_peer
                     _debug_print("Stopping peer worker.");
                     break;
                 }
+
+                // The work rate limits how often the worker polls its peer's messages
+                this_thread::sleep_for(this -> work_rate);
             }
         }
         else

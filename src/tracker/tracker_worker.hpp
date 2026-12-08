@@ -44,6 +44,9 @@ namespace peer_to_peer
             /// A reference to the directory in which tracker files are stored
             const string shared_directory;
 
+            /// The number of seconds without an updatetracker before a peer is considered dead
+            const int dead_peer_timeout;
+
             /// An identifier string for the peer this worker is assigned to
             string peer_str;
 
@@ -58,9 +61,10 @@ namespace peer_to_peer
              * @param manager The tracker peer manager that manages this worker
              * @param peer_fd The file descriptor of the socket this worker will listen on
              * @param peer_ipv4 The assigned peer's IP address
+             * @param dead_peer_timeout The number of seconds without an updatetracker before a peer is considered dead
              * @param close_fd_on_completion Whether to close the socket file descriptor when this worker completes its work thread
              */
-            TrackerWorker(TrackerPeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, bool close_fd_on_completion);
+            TrackerWorker(TrackerPeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, int dead_peer_timeout, bool close_fd_on_completion);
 
             /**
              * Cleans up resources utilized by this worker
@@ -119,5 +123,12 @@ namespace peer_to_peer
              * @param filename The peer-provided filename for the GET command
              */
             void handle_get_tracker(const string& filename);
+
+            /**
+             * Attempts to update an existing tracker file using a set of parameters passed by this worker's assigned peer.
+             * Refreshes the peer's timestamp, prunes dead peer entries, and writes the updated tracker file.
+             * @param ut_args The peer-provided arguments for the updatetracker command
+             */
+            void handle_update_tracker(const vector<string>& ut_args);
     };
 }

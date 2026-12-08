@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -127,6 +128,9 @@ namespace peer_to_peer
 
             /// A kill switch used to stop the listening thread
             atomic<bool> listen_killswitch;
+
+            /// A mutex used by all threads of this peer manager when manipulating peer connection slots and lookups
+            std::mutex connection_mutex;
 
         public:
             /// The maximum number of peer connections this peer manager can handle at any given time

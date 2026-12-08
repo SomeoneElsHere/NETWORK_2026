@@ -24,7 +24,10 @@ namespace testing
         public:
             TestWorker(PeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion) :
                 PeerWorker(manager, peer_fd, peer_ipv4, work_rate, close_fd_on_completion)
-            {}
+            {
+                // The work thread is started only now that this worker is fully constructed
+                this -> start_work();
+            }
         
             /**
              * A basic message handler that prints the received message to the console and sends a sample return message.

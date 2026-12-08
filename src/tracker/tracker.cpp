@@ -29,7 +29,8 @@ namespace peer_to_peer
     ///
     TrackerPeerManager::TrackerPeerManager(const TrackerServerConfig& tracker_config) :
         PeerManager(),
-        shared_directory(tracker_config.shared_directory)
+        shared_directory(tracker_config.shared_directory),
+        dead_peer_timeout(tracker_config.dead_peer_timeout_seconds)
     {}
 
     ///
@@ -39,6 +40,7 @@ namespace peer_to_peer
             this,
             peer_fd,
             peer_ipv4,
+            this -> dead_peer_timeout,
             true
         );
     }
@@ -49,7 +51,8 @@ namespace peer_to_peer
     {
         this -> tracker_config = TrackerServerConfig{
             TRACKER_PORT,
-            "shared/"
+            "shared/",
+            900
         };
     }
 

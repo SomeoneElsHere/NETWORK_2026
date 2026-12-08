@@ -70,7 +70,10 @@ namespace peer_to_peer
 
         public:
             /**
-             * Creates a new peer worker
+             * Creates a new peer worker. The work thread is NOT started here so that
+             * virtual init/handler methods never run before a subclass is fully
+             * constructed; subclasses must call start_work() at the end of their
+             * own constructor.
              * @param manager The peer manager that owns this worker
              * @param peer_fd The file descriptor of the socket this worker will listen on
              * @param peer_ipv4 The assigned peer's IP address
@@ -114,6 +117,13 @@ namespace peer_to_peer
             void work();
 
         protected:
+            /**
+             * Starts this worker's work thread. Must be called at the end of the
+             * subclass's constructor (calling it any earlier risks virtual methods
+             * executing on a partially constructed object)
+             */
+            void start_work();
+
             /**
              * Retrieves the file descriptor corresponding to the socket this worker listens for messages from its assigned peer on
              * @return The file descriptor corresponding to the socket this worker listens for messages from its assigned peer on
