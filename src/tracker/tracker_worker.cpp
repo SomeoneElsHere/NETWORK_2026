@@ -40,7 +40,8 @@ namespace peer_to_peer
             peer_ipv4,
             PeerWorker::DEFAULT_WORK_RATE,
             close_fd_on_completion
-        ) {}
+        ),
+        shared_directory(manager -> shared_directory) {}
 
     ///
     TrackerWorker::~TrackerWorker() {}

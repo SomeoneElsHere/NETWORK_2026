@@ -16,14 +16,14 @@ using namespace peer_to_peer;
 namespace testing
 {
     /// A test implementation of a peer worker
-    class TestWorker : public PeerWorker
+    class TestWorker : public PeerManager::PeerWorker
     {
         private:
             inline const static string CMD_EXIT = "exit";
 
         public:
-            TestWorker(int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion) :
-                PeerWorker(peer_fd, peer_ipv4, work_rate, close_fd_on_completion)
+            TestWorker(PeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion) :
+                PeerWorker(manager, peer_fd, peer_ipv4, work_rate, close_fd_on_completion)
             {}
         
             /**
@@ -58,9 +58,9 @@ namespace testing
              * @param peer_fd The file descriptor of the peer
              * @param peer_ipv4 The IP address of the assigned peer
              */
-            PeerWorker* create_new_worker(int peer_fd, const sockaddr_in peer_ipv4) override
+            PeerManager::PeerWorker* create_new_worker(int peer_fd, const sockaddr_in peer_ipv4) override
             {
-                return new TestWorker(peer_fd, peer_ipv4, 1ms, true); 
+                return new TestWorker(this, peer_fd, peer_ipv4, 1ms, true); 
             }
     };
 

@@ -12,6 +12,15 @@ using FileSegmentWorker = peer_to_peer::MTFAPeerManager::FileSegmentWorker;
 namespace peer_to_peer
 {
     ///
+    PeerManager::PeerWorker* MTFAPeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
+    {
+        // TODO: Not yet implemented: constructing a FileSegmentWorker requires
+        // a file_segment_info, which the generic PeerManager interface cannot
+        // supply. The base class documents nullptr as "no worker assigned".
+        return nullptr;
+    }
+
+    ///
     MTFAPeerManager::MTFAPeerManager(MTFileAssembler* owner) :
         PeerManager(MAX_CONCURRENT_PEER_REQUESTS, PeerManager::DEFAULT_PEER_MANAGE_DELAY),
         owner(owner)
@@ -27,6 +36,15 @@ namespace peer_to_peer
         segment_info(segment_info),
         segment_position(segment_info, this -> current_byte)
     {}
+
+    ///
+    FileSegmentWorker::~FileSegmentWorker() {}
+
+    ///
+    bool FileSegmentWorker::is_open()
+    {
+        return this -> dest_file.is_open();
+    }
 
     ///
     bool FileSegmentWorker::init_worker()

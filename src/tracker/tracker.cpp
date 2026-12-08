@@ -33,10 +33,10 @@ namespace peer_to_peer
     {}
 
     ///
-    PeerWorker* TrackerPeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
+    PeerManager::PeerWorker* TrackerPeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
     {
         return new TrackerWorker(
-            this -> shared_directory,
+            this,
             peer_fd,
             peer_ipv4,
             true
