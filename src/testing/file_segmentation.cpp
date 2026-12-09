@@ -1,6 +1,6 @@
 #include "test_macros.hpp"
 
-#include "peer/file_request.hpp"
+#include "peer/file_downloader.hpp"
 #include "util/networking/file_segmentation.hpp"
 #include "util/core.hpp"
 #include "util/networking/misc.hpp"
@@ -373,6 +373,9 @@ namespace testing
             0,
             t_file.get_filesize()
         };
+
+        file_downloader.peer_manager = new MTFAPeerManager(&file_downloader);
+        file_downloader.peer_manager -> start_managing();
 
         STEP_BEGIN(file_downloader.peer_manager -> try_open_segment_peer_connection(sender_addr, info))
             cout << "Failed to open peer segment connection." << endl;

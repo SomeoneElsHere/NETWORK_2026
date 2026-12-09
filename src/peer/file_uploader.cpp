@@ -1,9 +1,8 @@
-#pragma once
-
 #include "peer/file_uploader.hpp"
 #include "util/misc.hpp"
 #include "util/networking/file_segmentation.hpp"
 #include "util/networking/misc.hpp"
+#include "util/networking/peer_manager.hpp"
 #include "util/networking/peer_worker.hpp"
 #include "util/protocol/commands.hpp"
 
@@ -23,6 +22,23 @@ using FileUploadWorker = peer_to_peer::MTUploadPeerManager::FileUploadWorker;
 
 namespace peer_to_peer
 {
+    ///
+    MTUploadPeerManager::MTUploadPeerManager(const string& shared_directory) :
+        PeerManager(),
+        shared_directory(shared_directory)
+    {}
+
+    ///
+    PeerManager::PeerWorker* MTUploadPeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4, optional<void*> _)
+    {
+        return new MTUploadPeerManager::FileUploadWorker(
+            this,
+            peer_fd,
+            peer_ipv4,
+            true
+        );
+    }
+
     ///
     FileUploadWorker::FileUploadWorker(MTUploadPeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, bool close_fd_on_completion) :
         PeerWorker(
@@ -79,7 +95,7 @@ namespace peer_to_peer
                         return false;
                     }
                 
-                    ifstream fstr(f_info.filename);
+                    ifstream fstr(this -> get_shared_filename(f_info.filename));
                     if(!fstr.is_open())
                     {
                         send_string(this -> get_peer_socket_fd(), encapsulate(COMMAND_GET + " invalid"));

@@ -78,7 +78,7 @@ namespace testing
 
         // MD5 Hash
         PROMPT("Content (for MD5 hash): ");
-        string md5_hash = md5_of_string(input).value_or("");
+        string md5_hash = md5_of_string(input);
 
         vector<PeerInfo> peers;
         while(true)

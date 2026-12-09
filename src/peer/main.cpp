@@ -19,8 +19,15 @@ int main()
         return 1;
     }
 
+    optional<PeerServerConfig> serverConfig = try_parse_peer_server_config("./serverThreadConfig.cfg");
+    if(!serverConfig.has_value())
+    {
+        cout << "The specified serverThreadConfig file could not be read. Does it exist, and is it formatted properly?" << endl;
+        return 1;
+    }
+
     op_result result;
-    Peer peer(clientConfig.value());
+    Peer peer(clientConfig.value(), serverConfig.value());
 
     cout << "Attempting to open the socket..." << endl;
     ;
@@ -38,6 +45,14 @@ int main()
     }
 
     cout << "Connection successfully established." << endl;
+
+    cout << "Attempting to start listening for peers..." << endl;
+
+    if(!(result = peer.listen_for_peers()))
+    {
+        cout << "Peer listening could not start." << endl;
+        return 4;
+    }
 
     string message;
     do {

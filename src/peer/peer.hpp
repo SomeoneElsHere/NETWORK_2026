@@ -65,8 +65,9 @@ namespace peer_to_peer
             /**
              * Creates a new peer with a custom client thread configuration
              * @param clientConfig The configuration values for the client thread
+             * @param serverConfig The configuration values for the server thread
              */
-            Peer(PeerClientConfig clientConfig);
+            Peer(PeerClientConfig clientConfig, PeerServerConfig serverConfig);
 
             /**
              * Clean up resources used by this peer

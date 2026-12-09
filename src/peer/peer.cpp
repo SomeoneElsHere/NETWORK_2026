@@ -1,5 +1,6 @@
 #include "peer.hpp"
 
+#include "peer/config.hpp"
 #include "peer/file_downloader.hpp"
 #include "peer/file_uploader.hpp"
 #include "util/md5.hpp"
@@ -37,8 +38,9 @@ namespace peer_to_peer
     }
     
     ///
-    Peer::Peer(PeerClientConfig clientConfig) :
+    Peer::Peer(PeerClientConfig clientConfig, PeerServerConfig serverConfig) :
         client_config(clientConfig),
+        server_config(serverConfig),
         tracker_socket_fd(-1),
         tracker_listener(nullptr),
         killswitch(false),
@@ -316,6 +318,24 @@ namespace peer_to_peer
     {
         if(this -> uploader != nullptr)
             return op_result::success;
+
+        // Shared directory must exist
+        if(exists(this -> server_config.shared_directory))
+        {
+            if(!is_directory(this -> server_config.shared_directory))
+            {
+                _debug_print("An entry for '"+ this -> server_config.shared_directory +"' exists, but it is not a directory.");
+                return op_result::failure_no_error;
+            }
+        }
+        else {
+            _debug_print("'" + this -> server_config.shared_directory + "' does not exist. Attempting to create it...");
+            if(!create_directory(this -> server_config.shared_directory))
+            {
+                _debug_print("Failed to create directory.");
+                return op_result::failure_no_error;
+            }
+        }
 
         this -> uploader = new MTUploadPeerManager(this -> server_config.shared_directory);
         this -> uploader->start_managing();
