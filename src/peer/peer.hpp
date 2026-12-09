@@ -3,6 +3,7 @@
 #include "peer/config.hpp"
 #include "peer/file_downloader.hpp"
 
+#include "peer/file_uploader.hpp"
 #include "util/core.hpp"
 
 // C++ Standard Library
@@ -30,6 +31,9 @@ namespace peer_to_peer
         private:
             /// The configuration values for the client thread of this peer
             PeerClientConfig client_config;
+
+            /// The configuration values for the server thread of this peer
+            PeerServerConfig server_config;
     
             /// The socket used for communicating with the tracker server
             int tracker_socket_fd;
@@ -45,6 +49,9 @@ namespace peer_to_peer
 
             /// Whether the tracker listener thread has completed
             //bool completed;
+
+            /// Object that responds to peers requesting files
+            MTUploadPeerManager* uploader;
 
             /// If a response to a GET command was received, the object responsible for downloading the file
             MTFileDownloader* downloader;
@@ -99,6 +106,11 @@ namespace peer_to_peer
              * @return The result indicating the success/failure of sending the message to the tracker
              */
             op_result try_send_to_tracker(std::string message, int len);
+
+            /**
+             * Starts listening for peers to send GET requests
+             */
+            op_result listen_for_peers();
 
             /**
              * Closes the connection with the tracker server (if one was established)

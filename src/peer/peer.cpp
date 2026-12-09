@@ -1,6 +1,7 @@
 #include "peer.hpp"
 
 #include "peer/file_downloader.hpp"
+#include "peer/file_uploader.hpp"
 #include "util/md5.hpp"
 #include "util/networking/misc.hpp"
 #include "util/protocol/commands.hpp"
@@ -26,7 +27,8 @@ namespace peer_to_peer
         tracker_listener(nullptr),
         killswitch(false),
         actively_listening(false),
-        downloader(nullptr)
+        downloader(nullptr),
+        uploader(nullptr)
     {   
         this -> client_config = PeerClientConfig{
             peer_identity(INADDR_ANY, TRACKER_PORT).as_socket_address(),
@@ -41,7 +43,8 @@ namespace peer_to_peer
         tracker_listener(nullptr),
         killswitch(false),
         actively_listening(false),
-        downloader(nullptr)
+        downloader(nullptr),
+        uploader(nullptr)
     {}
 
     ///
@@ -305,6 +308,26 @@ namespace peer_to_peer
     
         return op_result::from_boolean(sentBytes > -1);
     }
+    
+    void error_handler(int error_code, bool fatal) {}
+
+    ///
+    op_result Peer::listen_for_peers()
+    {
+        if(this -> uploader != nullptr)
+            return op_result::success;
+
+        this -> uploader = new MTUploadPeerManager(this -> server_config.shared_directory);
+        this -> uploader->start_managing();
+        if(!this -> uploader -> try_listen_for_peers(this -> server_config.port, &error_handler))
+        {
+            this -> uploader -> stop_listening();
+            delete this -> uploader;
+            return op_result::failure_no_error;
+        }
+
+        return op_result::success;
+    }
 
     ///
     void Peer::close_peer()
@@ -333,6 +356,14 @@ namespace peer_to_peer
         if(this -> downloader != nullptr)
         {
             delete this -> downloader;
+            this -> downloader = nullptr;
+        }
+
+        // Close file uploader
+        if(this -> uploader != nullptr)
+        {
+            delete this -> uploader;
+            this -> uploader = nullptr;
         }
     }
 }
