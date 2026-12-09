@@ -11,7 +11,8 @@
 #     - recreates peers/peerN: configuration files, Peer 1 sharing only the small
 #       file, Peer 2 only the large file, Peers 3-13 with empty shared folders
 #     - shows a configuration file, the shared files and their MD5 checksums
-#     - opens one terminal window per peer when PEER_TERMINAL is set
+#     - opens one terminal window per shown peer (SHOW_PEERS) in advance, each
+#       following that peer's screen
 #
 # Stage 2 -- during the demo (about 3 1/2 minutes):
 #   ./start_demo.sh run
@@ -29,10 +30,11 @@
 #
 # ./start_demo.sh without an argument runs stage 1 and then stage 2 (rehearsal).
 #
-# Every peer's screen is written to peers/peerN/peer.log; set PEER_TERMINAL in
-# demo.cfg to open a window per peer, or show logs yourself with
-# "tail -f peers/peerN/peer.log". With LIVE_VIEW=1 this terminal also echoes
-# every event line of every peer (per-chunk "downloading" lines stay in the logs).
+# Every peer's screen is written to peers/peerN/peer.log and shown in a window per
+# peer listed in SHOW_PEERS (PEER_TERMINAL selects the terminal emulator; "none"
+# turns the windows off -- then show logs yourself with "tail -f peers/peerN/peer.log").
+# With LIVE_VIEW=1 this terminal also echoes every event line of every peer
+# (per-chunk "downloading" lines stay in the logs).
 # ============================================================================
 set -u
 cd "$(dirname "$0")"
@@ -40,7 +42,8 @@ source ./demo.cfg
 
 PEER_BIN="$(realpath ../bin/peer/peer)"        # built by stage 1 (make build_all)
 TRACKER_BIN="$(realpath ../bin/tracker/tracker)"  # only used by a local tracker (START_LOCAL_TRACKER=1)
-PEER_TERMINAL="${PEER_TERMINAL:-}"             # optional: command prefix that opens a terminal window per peer
+PEER_TERMINAL="${PEER_TERMINAL-auto}"           # terminal emulator for the peer windows (command prefix); "auto" = detected, "none" = no windows
+SHOW_PEERS="${SHOW_PEERS:-1 2 5 13}"             # peers whose screens get a window ("all" = every peer)
 LIVE_VIEW="${LIVE_VIEW:-1}"                     # 1: echo every peer's event lines in this terminal
 TRACKER_SSH="${TRACKER_SSH:-}"                  # optional: SSH host of the tracker computer
 TRACKER_DIR="${TRACKER_DIR:-}"                 # project folder on the tracker computer (relative to the home folder)
@@ -77,7 +80,6 @@ check_tracker_ssh() {
 declare -a PEER_PIDS=()     # peer process PIDs, indexed by peer number
 declare -a WINDOW_PIDS=()   # PIDs of the terminal windows showing peers' logs
 LIVE_PID=""
-WINDOWS_PIDFILE="$PEER_ROOT/.windows.pid"
 
 start_peer() { # <peer_number> <commands...>
     local n="$1"; shift
@@ -90,24 +92,41 @@ start_peer() { # <peer_number> <commands...>
     log "Peer$n started (log $dir/peer.log): $*"
 }
 
-open_peer_windows() {   # one terminal window per peer, following the peer's log as it grows
-    [ -n "$PEER_TERMINAL" ] || return 0
-    local n
-    for n in $(seq 1 "$PEER_COUNT"); do
-        $PEER_TERMINAL tail -n +1 -F "$PEER_ROOT/peer$n/peer.log" >/dev/null 2>&1 &
+detect_terminal() {   # terminal emulator for the peer windows: a command prefix followed by the command to run
+    [ "$PEER_TERMINAL" != "none" ] || return 1
+    if [ "$PEER_TERMINAL" = "auto" ]; then
+        local t
+        for t in gnome-terminal konsole xterm kitty alacritty; do
+            command -v "$t" >/dev/null 2>&1 || continue
+            case "$t" in
+                gnome-terminal) PEER_TERMINAL="gnome-terminal --" ;;
+                konsole)          PEER_TERMINAL="konsole -e" ;;
+                xterm|alacritty)  PEER_TERMINAL="$t -e" ;;
+                kitty)            PEER_TERMINAL="kitty" ;;
+            esac
+            return 0
+        done
+        return 1
+    fi
+    return 0
+}
+
+open_peer_windows() {   # one window per shown peer (SHOW_PEERS), following the peer's log as it grows
+    detect_terminal || return 1
+    local n list=()
+    if [ "$SHOW_PEERS" = "all" ]; then list=($(seq 1 "$PEER_COUNT")); else list=($SHOW_PEERS); fi
+    for n in "${list[@]}"; do
+        # show_peer.sh titles the window "Peer N" and follows the log; stopping it closes the window
+        $PEER_TERMINAL bash "$(realpath show_peer.sh)" "$n" >/dev/null 2>&1 &
         WINDOW_PIDS+=($!)
     done
-    printf '%s\n' "${WINDOW_PIDS[@]}" > "$WINDOWS_PIDFILE"
-    log "opened $PEER_COUNT terminal windows ($PEER_TERMINAL), one per peer"
+    log "opened ${#list[@]} terminal window(s) ($PEER_TERMINAL) showing the screens of: ${list[*]}"
 }
 
 close_peer_windows() {
     local pid
     for pid in "${WINDOW_PIDS[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
-    if [ -f "$WINDOWS_PIDFILE" ]; then
-        while read -r pid; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done < "$WINDOWS_PIDFILE"
-        rm -f "$WINDOWS_PIDFILE"
-    fi
+    pkill -f "[s]how_peer.sh" 2>/dev/null   # stops the window scripts (and their windows), also from an earlier stage 1
 }
 
 start_live_view() {
@@ -218,9 +237,7 @@ stage_prepare() {
     log "MD5 of the originals: $SMALL_FILE $(md5sum "$PEER_ROOT/peer1/shared/$SMALL_FILE" | cut -d' ' -f1)   $LARGE_FILE $(md5sum "$PEER_ROOT/peer2/shared/$LARGE_FILE" | cut -d' ' -f1)"
 
     # Terminals to show the peers' screens, opened in advance
-    if [ -n "$PEER_TERMINAL" ]; then
-        open_peer_windows
-    else
+    if ! open_peer_windows; then
         log "peer screens: open terminals and run  tail -f $PEER_ROOT/peerN/peer.log  for the peers to show (all events are echoed here as well)"
     fi
 

@@ -111,9 +111,13 @@ tracker's folder there over SSH and stage 2 start its tracker program when nothi
 leave it empty to do both by hand on the tracker computer (stage 2 then waits until the tracker accepts
 connections). `TRACKER_DIR` is the project folder on that computer.
 
-Each peer's screen is written to `demo/peers/peerN/peer.log`; show them with the `PEER_TERMINAL` windows or
-with `tail -f demo/peers/peerN/peer.log`. With `LIVE_VIEW=1` the script's own terminal also echoes every
-event line of every peer (`demo/live_view.py`; per-chunk lines stay in the log files). Set
+Each peer's screen is written to `demo/peers/peerN/peer.log`. Stage 1 opens one terminal window per peer listed in
+`SHOW_PEERS` in `demo.cfg` (default: Peers 1, 2, 5 and 13; `all` opens one per peer), each titled `Peer N` and
+showing that peer's output as it grows; they close with Ctrl-C in the main terminal. `PEER_TERMINAL` selects the
+terminal emulator (`auto` detects GNOME Terminal, Konsole, xterm, kitty or alacritty; `none` turns the windows
+off, in which case show logs yourself with `tail -f demo/peers/peerN/peer.log`). With `LIVE_VIEW=1` the script's
+own terminal also echoes every event line of every peer (`demo/live_view.py`; per-chunk lines stay in the log
+files). Set
 `START_LOCAL_TRACKER=1` to rehearse on a single machine. Running `./start_demo.sh` without an argument
 performs both stages back to back.
 
