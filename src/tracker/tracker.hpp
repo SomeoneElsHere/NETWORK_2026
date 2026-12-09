@@ -25,7 +25,7 @@ namespace peer_to_peer
              */
             class TrackerWorker;
 
-        private:
+        protected:
             /// A reference to the string containing the directory this tracker peer manager stores files in
             const string& shared_directory;
         

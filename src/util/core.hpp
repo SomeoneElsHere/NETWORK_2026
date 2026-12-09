@@ -186,6 +186,12 @@ namespace peer_to_peer
             peer_identity(uint32_t ipv4_address, uint16_t port);
 
             /**
+             * Creates a new peer identity using a packed 48-bit value containing the numeric values of an IP address and a port number
+             * @param packed A value equal to (ipv4_address << 32) | port
+             */
+            peer_identity(uint64_t packed);
+
+            /**
              * Creates a new peer identity using a socket address value
              * @param addr A reference to the socket address to extract the IP address and port from
              */
@@ -220,6 +226,12 @@ namespace peer_to_peer
              * @return The numeric value of the peer's port number
              */
             uint16_t get_port() const;
+
+            /**
+             * Gets the packed version of this peer identity
+             * @return A value equal to (ipv4_address << 32) | port
+             */
+            uint64_t as_packed() const;
 
             /**
              * Returns the string representation of this peer identity

@@ -40,9 +40,6 @@ namespace peer_to_peer
             static constexpr duration WORK_DELAY = 1ms;
             
         private:
-            /// A reference to the directory in which tracker files are stored
-            const string shared_directory;
-
             /// An identifier string for the peer this worker is assigned to
             string peer_str;
 
@@ -74,6 +71,13 @@ namespace peer_to_peer
 
         protected:
             /**
+             * Gets a path containing a filename, and if one is present, the shared directory of this worker's manager
+             * @param filename The filename to get a full string for
+             * @return The specified filename, prefixed by the shared directory of this worker's owner if it has one
+             */
+            string get_shared_filename(string filename);
+
+            /**
              * Retrieves the tracker peer manager of this worker
              * @return The peer manager of this worker, cast as a TrackerPeerManager.
              */
@@ -101,6 +105,12 @@ namespace peer_to_peer
             void handle_req_list();
 
             /**
+             * Attempts to retrieve tracker file for the specified filename and send it to this worker's assigned peer
+             * @param filename The peer-provided filename for the GET command
+             */
+            void handle_get_tracker(const string& filename);
+
+            /**
              * Sends a status response to the assigned peer for a given command
              * @param command_name The name of the command that the result is for
              * @param result The result string
@@ -114,9 +124,9 @@ namespace peer_to_peer
             void handle_create_tracker(const vector<string>& ct_args);
 
             /**
-             * Attempts to retrieve tracker file for the specified filename and send it to this worker's assigned peer
-             * @param filename The peer-provided filename for the GET command
+             * Attempts to update an existing tracker file using a set of parameters passed by this worker's assigned peer
+             * @param ut_args The peer-provided arguments for the updatetracker command
              */
-            void handle_get_tracker(const string& filename);
+            void handle_update_tracker(const vector<string>& ut_args);
     };
 }

@@ -6,8 +6,8 @@
 #include "util/networking/peer_worker.hpp"
 #include "util/protocol/commands.hpp"
 #include "util/protocol/tracker_files.hpp"
+#include "util/md5.hpp"
 #include "util/misc.hpp"
-#include "util/strings.hpp"
 
 // C++ Standard Library
 #include <filesystem>
@@ -22,6 +22,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace std;
 using namespace std::filesystem;
@@ -53,6 +54,19 @@ namespace peer_to_peer
             this -> peer_str += this -> peer_id.as_string();
 
         return this -> peer_str;
+    }
+
+    ///
+    string TrackerWorker::get_shared_filename(string filename) {
+        string full_filename = filename;
+        string shared_dir = this -> get_manager() -> shared_directory;
+        if(!shared_dir.empty())
+        {
+            if(shared_dir[shared_dir.length() - 1] != '/')
+                shared_dir += '/';
+            full_filename = shared_dir + filename;
+        }
+        return full_filename;
     }
 
     ///
@@ -127,8 +141,8 @@ namespace peer_to_peer
         {
             if(command.arguments.size() == 5)
             {
-                //this -> handle_update_tracker(arguments);
-                //return true;
+                this -> handle_update_tracker(command.arguments);
+                return true;
             }
         }
 
@@ -140,7 +154,7 @@ namespace peer_to_peer
     void TrackerWorker::handle_req_list()
     {
         // TODO: Try to send as accumulated single string
-        list<string> tracker_files = list_trackers(this -> shared_directory);
+        list<string> tracker_files = list_trackers(this -> get_manager() -> shared_directory);
 
         // <REP LIST X>
         string message = encapsulate(COMMAND_RESPONSE_PREFIX + "LIST " + to_string(tracker_files.size()));
@@ -167,10 +181,51 @@ namespace peer_to_peer
     ///
     void TrackerWorker::handle_get_tracker(const string& filename)
     {
-        string message = encapsulate(COMMAND_RESPONSE_PREFIX + " GET BEGIN");
+        bool tf_read_success = false;
 
-        //send_string(this -> peer_fd, "GET '" + filename + "' REQUESTED");
-        //_debug_print("GET: '" + filename + "'");
+        string tracker_filename = this -> get_shared_filename(filename + TrackerFile::FILE_EXTENSION);
+        ifstream tf_str(tracker_filename);
+        string tracker_file_content;
+        string tracker_file_md5;
+
+        if(tf_str.is_open())
+        {
+            TrackerFile tf_obj;
+            if(TrackerFile::try_parse_from_stream(tf_str, &tf_obj))
+            {
+                ostringstream tf_out_str;
+                if(tf_obj.try_write_to_stream(tf_out_str))
+                {
+                    tracker_file_content = tf_out_str.str();
+                    tracker_file_md5 = md5_of_string(tracker_file_content);
+                    tf_read_success = true;
+                }
+            }
+            tf_str.close();
+        }
+
+        string status = tf_read_success ? "BEGIN" : "INVALID";
+
+        // <REP GET BEGIN/INVALID>
+        string message = encapsulate(COMMAND_RESPONSE_PREFIX + "GET " + status);
+        ssize_t sent_bytes = send_string(this -> get_peer_socket_fd(), message);
+
+        if(!tf_read_success || sent_bytes <= -1)
+            return;
+
+        // [Tracker file content]
+        message = encapsulate(tracker_file_content);
+        sent_bytes = send_string(this -> get_peer_socket_fd(), message);
+
+        if(sent_bytes <= -1)
+            return;
+
+        // <REP GET END FileMD5>
+        message = encapsulate(COMMAND_RESPONSE_PREFIX + COMMAND_GET + " END " + tracker_file_md5);
+        sent_bytes = send_string(this -> get_peer_socket_fd(), message);
+
+        if(sent_bytes <= -1)
+            return;
 
         cout << ("Peer " + this -> get_peer_str() + " requested tracker file for '" + filename + "'.") << endl;
     }
@@ -196,9 +251,7 @@ namespace peer_to_peer
         };
 
         /* My code again */
-        string tf_filename = args[0] + TrackerFile::FILE_EXTENSION;
-        if(!this -> shared_directory.empty())
-            tf_filename = this -> shared_directory + "/" + tf_filename;
+        string tf_filename = this -> get_shared_filename(args[0] + TrackerFile::FILE_EXTENSION);
         if(exists(tf_filename))
         {
             _debug_print("File already exists");
@@ -230,6 +283,79 @@ namespace peer_to_peer
         }
         
         this -> send_result_string(COMMAND_TRACKER_CREATE, COMMAND_RESULT_FAIL);
+        return;
+    }
+
+    ///
+    void TrackerWorker::handle_update_tracker(const vector<string>& ut_args)
+    {
+        /* Adapted from Jankatay's proc_update function in worker.hpp */
+
+        // sanitize
+        if(ut_args.size() != 5) { // missing arguments
+            _debug_print("Missing arguments");
+            this -> send_result_string(COMMAND_TRACKER_UPDATE, COMMAND_RESULT_FAIL);
+            return; // still the command was right, technically
+        };
+        
+        // init and sanitize some more
+        PeerInfo pinf;
+        
+        //string msg = (COMMAND_RESPONSE_PREFIX + ' ') + name + ' ';
+        
+        //pthread_mutex_lock();
+        mutex guardian;
+        guardian.lock();
+          
+        /* My code again */
+
+        // Check if tracker file exists before trying to read it
+        string tf_filename = this -> get_shared_filename(ut_args[0] + TrackerFile::FILE_EXTENSION);
+        if(exists(tf_filename))
+        {
+            bool success = true;
+            ifstream tf_str_in(tf_filename);
+            TrackerFile tf_obj;
+            if(!TrackerFile::try_parse_from_stream(tf_str_in, &tf_obj))
+                success = false;
+            tf_str_in.close();
+            
+            // Parse method requires that the first argument be first in the vector
+            vector<string> args(ut_args);
+            args.erase(args.begin());
+            PeerInfo updated_peer;
+            if(success && !try_parse_peer_from_ut_args(args, &updated_peer))
+                success = false;
+            
+            if(success)
+            {
+                success = false;
+                if(tf_obj.try_update_peer(updated_peer))
+                    success = true;
+                else if(tf_obj.try_add_peer(updated_peer))
+                    success = true;
+            }
+            
+            if(success)
+            {
+                ofstream tf_str_out(tf_filename);
+                if(!tf_obj.try_write_to_stream(tf_str_out))
+                    success = false;
+                tf_str_out.close();
+            }
+
+            send_result_string(COMMAND_TRACKER_UPDATE, success ? COMMAND_RESULT_SUCCESS : COMMAND_RESULT_FAIL);
+        }
+        else
+            send_result_string(COMMAND_TRACKER_UPDATE, COMMAND_RESULT_FILE_ERROR);
+        
+        guardian.unlock();
+        //pthread_mutex_unlock(&worker_lock);
+  
+        //msg = encapsulate(msg);
+        //send_string(sockfd, msg);
+  
+        // finish
         return;
     }
 }

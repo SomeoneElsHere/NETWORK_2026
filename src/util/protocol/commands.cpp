@@ -41,6 +41,63 @@ namespace peer_to_peer
     }
 
     ///
+    EncapsulatedMessageQueue::EncapsulatedMessageQueue() :
+        queue_lock(),
+        msg_queue(),
+        msg_receiver(),
+        encapsulated(false)
+    {}
+
+    ///
+    bool EncapsulatedMessageQueue::has_message() { return !this -> msg_queue.empty(); }
+
+    ///
+    void EncapsulatedMessageQueue::parse_raw_string(const char* raw_string, const size_t& string_length)
+    {
+        this -> queue_lock.lock();
+
+        const char* current_char = raw_string;
+        for(size_t i = 0; i < string_length; i ++)
+        {
+            char c = current_char[i];
+            if(encapsulated)
+            {
+                if(c == CH_COMMAND_CLOSE)
+                {
+                    this -> encapsulated = false;
+                    this -> msg_queue.push_back(this -> msg_receiver.str());
+                    this -> msg_receiver.str(string());
+                }
+                else
+                    this -> msg_receiver.put(c);
+            }
+            else if(c == CH_COMMAND_OPEN)
+            {
+                this -> encapsulated = true;
+            }
+        }
+
+        this -> queue_lock.unlock();
+    }
+
+    ///
+    bool EncapsulatedMessageQueue::try_dequeue_message(string* out_message)
+    {
+        if(this -> msg_queue.empty())
+            return false;
+
+        this -> queue_lock.lock();
+        string msg = this -> msg_queue.front();
+        this -> msg_queue.erase(this -> msg_queue.begin());
+        this -> queue_lock.unlock();
+
+        if(out_message != nullptr)
+            *out_message = msg;
+
+        return true;
+    }
+
+    ///
     bool try_get_command(const char buffer[], size_t length, command_instance* out_command)
     {
         string cmd_str;

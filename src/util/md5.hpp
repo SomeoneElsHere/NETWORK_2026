@@ -38,14 +38,14 @@ namespace peer_to_peer
      * @param length The number of characters in the C-string
      * @return A string containing the MD5 hash, if successful; otherwise, nullopt
      */
-    optional<string> md5_of_string(const char* text, size_t length);
+    string md5_of_string(const char* text, size_t length);
 
     /**
      * Wrapper function to calculate the MD5 of a string easily
      * @param text The string to compute the MD5 hash of
      * @return A string containing the MD5 hash, if successful; otherwise, nullopt
      */
-    optional<string> md5_of_string(string text);
+    string md5_of_string(string text);
 
     /**
      * Checks if a given string is a valid MD5 hash

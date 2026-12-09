@@ -164,6 +164,12 @@ namespace peer_to_peer
     {}
 
     ///
+    peer_identity::peer_identity(uint64_t packed) :
+        ipv4_address(packed >> sizeof(uint32_t)),
+        port(packed & 0xFFFF)
+    {}
+
+    ///
     peer_identity::peer_identity(const sockaddr_in& peer_ipv4) :
         ipv4_address(ntohl(peer_ipv4.sin_addr.s_addr)),
         port(ntohs(peer_ipv4.sin_port))
@@ -199,6 +205,9 @@ namespace peer_to_peer
     uint16_t peer_identity::get_port() const { return this -> port; }
 
     ///
+    uint64_t peer_identity::as_packed() const { return (uint64_t(this -> ipv4_address) << sizeof(uint32_t)) | uint64_t(this -> port); }
+
+    ///
     string peer_identity::as_string() const
     {
         return this -> get_ipv4_address_string() + ":" +
@@ -218,10 +227,6 @@ namespace peer_to_peer
     ///
     bool peer_identity::operator<(const peer_identity& other_id) const
     {
-        if(this -> ipv4_address == other_id.ipv4_address)
-        {
-            return this -> port < other_id.port;
-        }
-        return this -> ipv4_address < other_id.ipv4_address;
+        return this -> as_packed() < other_id.as_packed();
     }
 }

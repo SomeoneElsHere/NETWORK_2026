@@ -1,9 +1,12 @@
 #include "peer.hpp"
 
+#include "peer/file_downloader.hpp"
+#include "util/md5.hpp"
 #include "util/networking/misc.hpp"
 #include "util/protocol/commands.hpp"
 #include "util/core.hpp"
 #include "util/misc.hpp"
+#include "util/protocol/tracker_files.hpp"
 #include "util/strings.hpp"
 
 // C++ Standard Library
@@ -47,7 +50,143 @@ namespace peer_to_peer
         this -> close_peer();
     }
 
-    constexpr int MAX_MSG_SIZE = 255;
+    constexpr int MAX_MSG_SIZE = 1024;
+
+    void handle_messages(EncapsulatedMessageQueue& msg_queue, bool& terminated, bool& unfinished_messages)
+    {
+        string message;
+        command_instance cmd_inst;
+        receive_op_result str_result;
+
+        // TODO: Write struct that tracks command response state so that deferred messages continue where the last one left off
+
+        while(msg_queue.try_dequeue_message(&message))
+        {
+            cout << encapsulate(message);
+
+            vector<string> resp_args;
+            if(str_to_args(message, resp_args) && !resp_args.empty() && resp_args[0] == "REP")
+            {
+                // LIST Response
+                if(resp_args[1] == "LIST")
+                {
+                    int tf_count = stoi(resp_args[2]);
+                    _debug_print("Will receive " + resp_args[2] + " tracker files.");
+
+                    // <# filename filesize fileMD5>
+                    while(tf_count > 0)
+                    {
+                        if(!msg_queue.try_dequeue_message(&message))
+                        {
+                            unfinished_messages = true;
+                            //_debug_print("Connection suddenly terminated in the middle of list request.");
+                            //terminated = true;
+                            break;
+                        }
+                        
+                        cout << encapsulate(message);
+                        // Anything else to do after receiving a tracker file listing?
+                    }
+
+                    // <REP LIST END>
+                    if(!terminated)
+                    {
+                        if(!msg_queue.try_dequeue_message(&message))
+                        {
+                            unfinished_messages = true;
+                            //_debug_print("Connection suddenly terminated in the middle of list request.");
+                            //terminated = true;
+                        }
+                        //else if(!decapsulate(full_message))
+                        //{
+                        //    _debug_print("Not encapsulated.");
+                        //    terminated = true;
+                        //}
+                        else if(message != (COMMAND_RESPONSE_PREFIX + "LIST END"))
+                        {
+                            _debug_print("Final list item incorrect.");
+                            terminated = true;
+                        }
+                    }
+
+                }
+                // GET Response
+                else if(resp_args[1] == COMMAND_GET)
+                {
+                    if(resp_args[2] != "BEGIN")
+                    {
+                        _debug_print("Not a BEGIN.");
+                        terminated = true;
+                    }
+                    else if(!msg_queue.try_dequeue_message(&message))
+                        unfinished_messages = true;
+                    else
+                    {
+                        string tf_contents = message;
+                        message = string();
+                        cout << encapsulate(tf_contents);
+                        istringstream tf_str(tf_contents);
+                        TrackerFile tf_obj;
+                        if(!TrackerFile::try_parse_from_stream(tf_str, &tf_obj))
+                        {
+                            _debug_print("Tracker file could not be parsed.");
+                            terminated = true;
+                        }
+
+                        if(msg_queue.try_dequeue_message(&message))
+                        {
+                            if(!str_to_args(message, resp_args) || resp_args.size() != 4)
+                            {
+                                _debug_print("Invalid END arguments.");
+                                terminated = true;
+                            }
+                            else if(resp_args[0] != "REP" || resp_args[1] != "GET" || resp_args[2] != "END")
+                            {
+                                _debug_print("Response must begin with 'REP GET END'");
+                                terminated = true;
+                            }
+
+                            cout << encapsulate(message);
+
+                            string tf_md5 = md5_of_string(tf_contents);
+                            if(tf_md5 != resp_args[3])
+                            {
+                                _debug_print("MD5 hashes don't match. (Expected '" + resp_args[3] + "', but actual hash was '" + tf_md5 + "'.");
+                                terminated = true;
+                            }
+
+                            // Cache tracker file ASAP
+                            ofstream tf_out_str(tf_obj.get_tracker_filename(nullopt));
+                            if(!tf_out_str.is_open())
+                            {
+                                _debug_print("Could not open cached tracker file for writing.");
+                                terminated = true;
+                            }
+                            else if(!tf_obj.try_write_to_stream(tf_out_str))
+                            {
+                                _debug_print("Could not write cached tracker file.");
+                                terminated = true;
+                                tf_out_str.close();
+                            }
+                            else
+                            {
+                                tf_out_str.close();
+                                // begin file assembly :)
+                                _debug_print("Begin file assembly!");
+                                //this -> downloader = new MTFileDownloader(tf_obj, )
+                            }
+                        }
+                        else
+                            unfinished_messages = true;
+                    }
+                }
+            }
+            else if(resp_args[0] == "createtracker" || resp_args[1] == "updatetracker")
+            {
+                // Nothing to do.
+            }
+        }
+    }
 
     ///
     void Peer::listen_to_tracker()
@@ -56,7 +195,9 @@ namespace peer_to_peer
         this -> actively_listening = true;
 
         char buf[MAX_MSG_SIZE];
+        EncapsulatedMessageQueue msg_queue;
         bool terminated = false;
+        bool unfinished_messages = false;
         while(!(this -> killswitch.load()) && !terminated)
         {
             this_thread::sleep_for(TRACKER_LISTEN_DELAY);
@@ -75,72 +216,32 @@ namespace peer_to_peer
                 _debug_print("Connection suddenly terminated with error code '" + to_string(error_code) + "'.");
                 break;
             }
-
-            string full_message = string(buf);
-            if(decapsulate(full_message))
+            else
             {
-                cout << (CH_COMMAND_OPEN + full_message + CH_COMMAND_CLOSE + '\n');
+                msg_queue.parse_raw_string(received_str.c_str(), received_str.length());
+            }
 
-                vector<string> resp_args = str_split(full_message);
-                if(!resp_args.empty() && resp_args[0] == COMMAND_RESPONSE_PREFIX)
-                {
-                    // LIST Response
-                    if(resp_args[1] == "LIST")
-                    {
-                        int tf_count = stoi(resp_args[2]);
-                        _debug_print("Will receive " + resp_args[2] + " tracker files.");
-
-                        // <# filename filesize fileMD5>
-                        while(tf_count > 0)
-                        {
-                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str);
-                            if(str_result.returned_value != receive_result::SUCCESS)
-                            {
-                                _debug_print("Connection suddenly terminated in the middle of list request.");
-                                terminated = true;
-                                break;
-                            }
-
-                            cout << full_message;
-                        }
-
-                        // <REP LIST END>
-                        if(!terminated)
-                        {
-                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str);
-                            if(str_result.returned_value != receive_result::SUCCESS)
-                            {
-                                _debug_print("Connection suddenly terminated in the middle of list request.");
-                                terminated = true;
-                            }
-                            else if(!decapsulate(full_message))
-                            {
-                                _debug_print("Not encapsulated.");
-                                terminated = true;
-                            }
-                            else if(full_message != (COMMAND_RESPONSE_PREFIX + "LIST END"))
-                            {
-                                _debug_print("Final list item incorrect.");
-                                terminated = true;
-                            }
-                        }
-                        
-                    }
-                    // GET Response
-                    else if(resp_args[1] == COMMAND_GET)
-                    {
-
-                    }
-                }
-                else if(resp_args[0] == "createtracker" || resp_args[1] == "updatetracker")
-                {
-                    // Nothing to do.
-                }
+            if(!msg_queue.has_message())
+            {
+                if(unfinished_messages)
+                    terminated = true;
             }
             else
             {
-                _debug_print("Received text '" + string(buf) + "'.");
+                unfinished_messages = false;
+                handle_messages(msg_queue, terminated, unfinished_messages);
             }
+                
+            
+            //string full_message = string(buf);
+            //if(decapsulate(full_message))
+            //{
+            //    
+            //}
+            //else
+            //{
+            //    _debug_print("Received text '" + string(buf) + "'.");
+            //}
         }
 
         if(this -> killswitch.load())

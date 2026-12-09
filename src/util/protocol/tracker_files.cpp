@@ -57,23 +57,23 @@ namespace peer_to_peer
     {
         // Peer IP Address & Port
         peer_identity peer_id;
-        if(peer_identity::try_create_from_strings(args[0], args[1], &peer_id))
+        if(!peer_identity::try_create_from_strings(args[2], args[3], &peer_id))
             return false;
 
         // Start Byte
-        if(!valid_uint(args[2]))
+        if(!valid_uint(args[0]))
             return false;
 
         // End Byte
-        if(!valid_uint(args[3]))
+        if(!valid_uint(args[1]))
             return false;
 
         if(out_peer != nullptr)
         {
             *out_peer = PeerInfo{
                 peer_id,
-                stoul(args[2]),
-                stoul(args[3]),
+                stoul(args[0]),
+                stoul(args[1]),
                 time(NULL)
             };
         }
@@ -89,7 +89,7 @@ namespace peer_to_peer
         filename("."),
         filesize(0),
         description(nullopt),
-        md5(md5_of_string("").value()),
+        md5(md5_of_string("")),
         peers(map<peer_identity, PeerInfo>())
     {}
 
@@ -326,7 +326,7 @@ namespace peer_to_peer
             {
                 // Verify that the IP address and port strings are valid
                 peer_identity peer_id;
-                if(peer_identity::try_create_from_strings(key, values[0], &peer_id))
+                if(!peer_identity::try_create_from_strings(key, values[0], &peer_id))
                     return false;
 
                 // Peer information

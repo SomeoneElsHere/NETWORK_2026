@@ -34,7 +34,7 @@ namespace peer_to_peer
     string md5_of_file(path& file) { return md5_of_file(file.string()); }
 
     ///
-    optional<string> md5_of_string(const char* text, size_t length)
+    string md5_of_string(const char* text, size_t length)
     {
         uint buffer_length = length * sizeof(char);
         uint8_t data[buffer_length];
@@ -50,7 +50,7 @@ namespace peer_to_peer
     }
 
     ///
-    optional<string> md5_of_string(string text) { return md5_of_string(text.c_str(), text.length()); }
+    string md5_of_string(string text) { return md5_of_string(text.c_str(), text.length()); }
 
     ///
     bool valid_md5(string& alleged_md5) {

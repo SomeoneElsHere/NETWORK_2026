@@ -1,5 +1,8 @@
 #pragma once
 
+#include <mutex>
+#include <ostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -53,6 +56,51 @@ namespace peer_to_peer
     } command_instance;
 
     /**
+     * An object that takes in raw strings sent over networking and converts them into separated "message" strings
+     */
+    class EncapsulatedMessageQueue
+    {
+        private:
+            /// The mutex used to ensure that received messages aren't interfered with
+            mutex queue_lock;
+
+            /// The object that stores message data
+            vector<string> msg_queue;
+
+            /// The object that receives raw character inputs and turns them into messages
+            ostringstream msg_receiver;
+
+            /// Whether the message receiver is currently positioned within a pair of angled-brackets
+            bool encapsulated;
+
+        public:
+            /**
+             * Instantiates a new, empty encapsulated message queue
+             */
+            EncapsulatedMessageQueue();
+
+            /**
+             * Determines whether this message queue has messages to be dequeued
+             * @return true if at least one message is present
+             */
+            bool has_message();
+
+            /**
+             * Parses a raw string as individual, encapsulated messages
+             * @param raw_string A pointer to the buffer containing the raw message string to parse
+             * @param string_length The number of characters present in the raw message string
+             */
+            void parse_raw_string(const char* raw_string, const size_t& string_length);
+
+            /**
+             * Dequeues a message, if there is one
+             * @param out_command The location in memory to store the dequeued message, if one is found; pass nullptr to discard the dequeued message string
+             * @return true if there was a message to be dequeued; otherwise, false
+             */
+            bool try_dequeue_message(string* out_message);
+    };
+
+    /**
      * Attempts to parse a command instance from a raw char buffer
      * @param buffer The buffer to attempt to parse a command instance from
      * @param length The length of the buffer
@@ -70,16 +118,16 @@ namespace peer_to_peer
      */
     bool try_get_command_str(const char buffer[], size_t length, string* out_cmd_str);
 
-    /**
-     * Utility method used to compare a command string with a given command name
-     * @param command_str The user-provided command string to check
-     * @param command_name The name of the command being checked for
-     * @param out_cutoff_index The memory location to store the index in the specified command string at which the first character after all characters in the specified command name occur.
-     * Stores 0 if the command name was not found.
-     * Does not store anything if nullptr is passed.
-     * @return true if the command string starts with the specified command name; otherwise, false
-     */
-    bool command_compare(const string& command_str, const string& command_name, size_t* out_cutoff_index);
+    ///**
+    // * Utility method used to compare a command string with a given command name
+    // * @param command_str The user-provided command string to check
+    // * @param command_name The name of the command being checked for
+    // * @param out_cutoff_index The memory location to store the index in the specified command string at which the first character after all characters in the specified command name occur.
+    // * Stores 0 if the command name was not found.
+    // * Does not store anything if nullptr is passed.
+    // * @return true if the command string starts with the specified command name; otherwise, false
+    // */
+    //bool command_compare(const string& command_str, const string& command_name, size_t* out_cutoff_index);
 
     /* Adapted from Jankatay's "util.hpp" */
 
