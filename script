@@ -159,6 +159,7 @@ get_size() {
 # the filename, description, and port must be supplied in $1 $2 $3
 # must cd into the directory before calling this
 function prepare_create() {
+		cd shared
 		filename="$1"
 		filesize=`get_size $1`
 		description="$2"
@@ -166,6 +167,7 @@ function prepare_create() {
 		addr=`get_ip`
 		port="$3"
 		echo "createtracker $filename $filesize $description $md5 $addr $port"
+		cd - &>/dev/null
 }
 
 function prepare_update() {
