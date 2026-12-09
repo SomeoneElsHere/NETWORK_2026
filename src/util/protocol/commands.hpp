@@ -25,6 +25,9 @@ namespace peer_to_peer
     /// The result string for a command that failed for a non-file-related reason
     static const string COMMAND_RESULT_FAIL = "fail";
 
+    /// The command string for GET requests
+    static const string COMMAND_GET = "GET";
+
     /// A command issued by a user and parsed from a string
     typedef struct command_instance
     {
@@ -33,6 +36,19 @@ namespace peer_to_peer
 
         /// A pointer to the arguments of the command that were sent
         vector<string> arguments;
+
+        /**
+         * Attempts to write the string representation of this command instance to an output stream
+         * @param to_str The output stream to write to
+         * @return true if the stream was successfully written to; otherwise, false
+         */
+        bool try_write_to(ostream& to_str) const;
+
+        /**
+         * Creates the string representation of this command instance
+         * @return The string representation of this command instance
+         */
+        string as_string() const;
 
     } command_instance;
 

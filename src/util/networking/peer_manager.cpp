@@ -2,6 +2,7 @@
 #include "peer_worker.hpp"
 
 #include "util/networking/misc.hpp"
+#include "util/core.hpp"
 #include "util/misc.hpp"
 
 // C++ Standard Library
@@ -9,8 +10,8 @@
 #include <mutex>
 
 // Unix Specification
-#include <sys/socket.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -22,8 +23,9 @@ namespace peer_to_peer
     PeerManager::PeerManager() :
         listen_port(0),
         listen_sockfd(-1),
-        ip_index_mappings(map<string, int>()),
+        addr_index_mappings(map<peer_identity, int>()),
         next_peer_index(atomic<int>(0)),
+        peer_connection_manager(nullptr),
         peer_listener(nullptr),
         killswitch(atomic<bool>(false)),
         listen_killswitch(atomic<bool>(false)),
@@ -31,15 +33,15 @@ namespace peer_to_peer
         peer_manage_rate(DEFAULT_PEER_MANAGE_DELAY)
     {
         this -> connected_peers = new optional<peer_connection>[DEFAULT_MAX_PEER_COUNT];
-        this -> peer_connection_manager = new thread(&PeerManager::manage_peer_connections, this);
     }
 
     ///
     PeerManager::PeerManager(size_t max_peer_count, loop_rate_t peer_manage_rate) :
         listen_port(0),
         listen_sockfd(-1),
-        ip_index_mappings(map<string, int>()),
+        addr_index_mappings(map<peer_identity, int>()),
         next_peer_index(atomic<int>(0)),
+        peer_connection_manager(nullptr),
         peer_listener(nullptr),
         killswitch(atomic<bool>(false)),
         listen_killswitch(atomic<bool>(false)),
@@ -47,7 +49,6 @@ namespace peer_to_peer
         peer_manage_rate(peer_manage_rate)
     {
         this -> connected_peers = new optional<peer_connection>[max_peer_count];
-        this -> peer_connection_manager = new thread(&PeerManager::manage_peer_connections, this);
     }
 
     ///
@@ -64,6 +65,13 @@ namespace peer_to_peer
         this -> killswitch.store(false);
 
         delete[] this -> connected_peers;
+    }
+
+    ///
+    void PeerManager::start_managing()
+    {
+        if(this -> peer_connection_manager == nullptr)
+            this -> peer_connection_manager = new thread(&PeerManager::manage_peer_connections, this);
     }
 
     ///
@@ -97,7 +105,7 @@ namespace peer_to_peer
                         // Guard against main thread/peer threads manipulating peer slots/data
                         guardian.lock();
                         
-                        ip_index_mappings.erase(peer_worker -> peer_address);
+                        addr_index_mappings.erase(connection.address);
 
                         // Delete peer connection data and free slot
                         // Use mutex to prevent access from main thread
@@ -213,17 +221,15 @@ namespace peer_to_peer
             //sockaddr_client.sin_addr = addr;
             //sockaddr_client.sin_port = this -> listen_port;
             
-            sockaddr_in sockaddr_client; //where the addr of an IP from a client is stored
-            try_create_socket_address(
-                this -> listen_port,
-                nullopt,
-                &sockaddr_client,
-                nullptr
-            );
+            peer_identity peer_id{
+                INADDR_ANY,
+                this -> listen_port
+            };
+            //where the addr of an IP from a client is stored
 
             int errcode = 0;
-            _debug_print("Received peer connection attempt from " + ip_addr_str(sockaddr_client) + "!");
-            if(this -> try_open_peer_connection(sockaddr_client, &errcode))
+            _debug_print("Received peer connection attempt from " + peer_id.as_string() + "!");
+            if(this -> try_open_peer_connection(peer_id.as_socket_address(), &errcode, true))
             {
                 continue;
             }
@@ -260,42 +266,72 @@ namespace peer_to_peer
     bool PeerManager::is_listening() { return this -> peer_listener != nullptr; }
 
     ///
-    bool PeerManager::try_open_peer_connection(sockaddr_in peer_ipv4, int* error_code)
+    op_result PeerManager::try_open_peer_connection(sockaddr_in peer_ipv4, optional<void*> data, bool use_accept)
     {
         if(this -> next_peer_index.load() == this -> max_peer_count)
-            return false;
+            return op_result::failure_no_error;
 
-        socklen_t sockklen;
-        sockklen = 4;
+        sockaddr* addr = (struct sockaddr*)&peer_ipv4;
+        socklen_t sockklen = sizeof(*addr);
 
-        int peer_fd = accept(
-            this -> listen_sockfd,
-            (struct sockaddr*)&peer_ipv4,
-            &sockklen
-        ); // accept any addr
-        
-        if(fails_with_errno(peer_fd < 0, error_code))
-            return false;    
+        int peer_fd = 0;
+        op_result result;
+        if(use_accept)
+        {
+            peer_fd = accept(
+                this -> listen_sockfd,
+                addr,
+                &sockklen
+            ); // accept any addr
+
+            result = op_result::from_boolean(peer_fd != -1);
+            if(!result)
+                return result;
+        }
+        else
+        {
+            peer_fd = socket(
+                AF_INET,
+                SOCK_STREAM,
+                0
+            );
+            result = op_result::from_boolean(peer_fd != -1);
+            if(!result)
+                return result;
+
+            result = op_result::from_returned_int(connect(
+                peer_fd,
+                addr,
+                sockklen
+            ));
+            if(!result)
+            {
+                close(peer_fd);
+                return result;
+            }
+        }
 
         mutex slot_guard;
         slot_guard.lock();
         int peer_index = next_peer_index.load();
-        PeerWorker* peer_worker = this -> create_new_worker(peer_fd, peer_ipv4);
+        PeerWorker* peer_worker = this -> create_new_worker(peer_fd, peer_ipv4, data);
         if(peer_worker == nullptr)
         {
             slot_guard.unlock();
             shutdown(peer_fd, SHUT_RDWR);
-            return false;
+            return op_result::failure_no_error;
         }
 
+        peer_worker -> start_working();
         optional<peer_connection> new_connection = peer_connection{
             peer_worker,
+            peer_worker -> peer_id,
             peer_index
         };
 
-        if(this -> ip_index_mappings.find(peer_worker -> peer_address) == ip_index_mappings.end()) //does the IP already exist?
+        if(this -> addr_index_mappings.find(peer_worker -> peer_id) == addr_index_mappings.end()) //does the IP already exist?
         {
-            ip_index_mappings[peer_worker -> peer_address] = peer_fd; //if not, create new handle for IP
+            addr_index_mappings[peer_worker -> peer_id] = peer_fd; //if not, create new handle for IP
         }
 
         this -> connected_peers[peer_index] = new_connection;
@@ -312,50 +348,7 @@ namespace peer_to_peer
         this -> next_peer_index.store(peer_index);
 
         slot_guard.unlock();
-        return true;
-    }
-
-    ///
-    void PeerManager::close_peer_connection(sockaddr_in peer_ipv4)
-    {
-        // Guard against other threads manipulating peer slots/data
-        mutex guardian;
-        guardian.lock();
-
-        auto peer_index_it = this -> ip_index_mappings.find(ip_addr_str(peer_ipv4));
-        if(peer_index_it == ip_index_mappings.end())
-        {
-            guardian.unlock();
-            return;
-        }
-        int peer_index = peer_index_it -> second;
-
-        optional<peer_connection>& connection = this -> connected_peers[peer_index];
-        if(!connection.has_value())
-        {
-            guardian.unlock();
-            return;
-        }
-
-        PeerWorker* peer_worker = connection -> worker;
-
-        peer_worker -> signal_to_stop(worker_shutdown_reason::MANAGER_MANUAL);
-        peer_worker -> wait_for_completion();
-
-        ip_index_mappings.erase(peer_worker -> peer_address);
-
-        // Delete peer connection data and free slot
-        
-        _debug_print("Clearing peer data for slot " + to_string(peer_index) + ".");
-        delete peer_worker;
-        peer_worker = nullptr;
-        connected_peers[peer_index] = nullopt;
-
-        // Update next peer slot if a lower one is available
-        if(next_peer_index.load() > peer_index)
-            next_peer_index.store(peer_index);
-
-        guardian.unlock();
+        return op_result::success;
     }
 
     ///
@@ -379,7 +372,58 @@ namespace peer_to_peer
     }
 
     ///
-    PeerManager::PeerWorker* PeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
+    void PeerManager::close_peer_connection(sockaddr_in peer_ipv4)
+    {
+        // Guard against other threads manipulating peer slots/data
+        mutex guardian;
+        guardian.lock();
+
+        peer_identity addr(peer_ipv4);
+
+        auto peer_index_it = this -> addr_index_mappings.find(addr);
+        if(peer_index_it == addr_index_mappings.end())
+        {
+            guardian.unlock();
+            return;
+        }
+        int peer_index = peer_index_it -> second;
+
+        optional<peer_connection>& connection = this -> connected_peers[peer_index];
+        if(!connection.has_value())
+        {
+            guardian.unlock();
+            return;
+        }
+
+        PeerWorker* peer_worker = connection -> worker;
+
+        peer_worker -> signal_to_stop(worker_shutdown_reason::MANAGER_MANUAL);
+        peer_worker -> wait_for_completion();
+
+        addr_index_mappings.erase(addr);
+
+        // Delete peer connection data and free slot
+        
+        _debug_print("Clearing peer data for slot " + to_string(peer_index) + ".");
+        delete peer_worker;
+        peer_worker = nullptr;
+        connected_peers[peer_index] = nullopt;
+
+        // Update next peer slot if a lower one is available
+        if(next_peer_index.load() > peer_index)
+            next_peer_index.store(peer_index);
+
+        guardian.unlock();
+    }
+
+    ///
+    int PeerManager::get_worker_count()
+    {
+        return this -> addr_index_mappings.size();
+    }
+
+    ///
+    PeerManager::PeerWorker* PeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4, optional<void*> data)
     {
         return nullptr;
     }

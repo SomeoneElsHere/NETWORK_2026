@@ -39,7 +39,8 @@ namespace peer_to_peer
             peer_fd,
             peer_ipv4,
             PeerWorker::DEFAULT_WORK_RATE,
-            close_fd_on_completion
+            close_fd_on_completion,
+            PeerWorker::DEFAULT_MESSAGE_BUFFER_SIZE
         ) {}
 
     ///
@@ -49,7 +50,7 @@ namespace peer_to_peer
     string TrackerWorker::get_peer_str()
     {
         if(this -> peer_str.empty())
-            this -> peer_str += this -> peer_address + ':' + to_string(this -> peer_port);
+            this -> peer_str += this -> peer_id.as_string();
 
         return this -> peer_str;
     }
@@ -62,13 +63,14 @@ namespace peer_to_peer
         if(message_buffer[0] == CH_COMMAND_OPEN)
         {
             _debug_print("Received message may be in command format.");
-            string command_str;
+            command_instance command_inst;
+
             // Received data is a command
-            if(try_get_command_str(message_buffer, message_len, &command_str))
+            if(try_get_command(message_buffer, message_len, &command_inst))
             {
                 // Command was formatted properly
-                _debug_print("Command string: '" + command_str + "'.");
-                if(!this -> try_handle_command(command_str))
+                _debug_print("Command string: '" + command_inst.as_string() + "'.");
+                if(!this -> try_handle_command(command_inst))
                 {
                     // Command was not successfully handled
                     send_string(this -> get_peer_socket_fd(), "Command failed.");
@@ -93,48 +95,41 @@ namespace peer_to_peer
     }
 
     ///
-    bool TrackerWorker::try_handle_command(const string& command_str)
+    bool TrackerWorker::try_handle_command(const command_instance& command)
     {
         // Determine the name of the command to run
         size_t args_ind = 0;
-        switch(command_str[0])
+        if(command.name == "REQ")
         {
-            case CMDCH_REQ_LIST:
-                if(command_compare(command_str, COMMAND_REQ_LIST, nullptr))
-                {
-                    this -> handle_req_list();
-                    return true;
-                }
-                break;
-            case CMDCH_GET:
-                if(command_compare(command_str, COMMAND_GET, &args_ind))
-                {
-                    this -> handle_get_tracker(command_str.substr(args_ind));
-                    return true;
-                }
-                break;
-            case CMDCH_TRACKER_CREATE:
-                if(command_compare(command_str, COMMAND_TRACKER_CREATE, &args_ind))
-                {
-                    vector<string> arguments;
-                    if(str_to_args(command_str.substr(args_ind), arguments))
-                    {
-                        this -> handle_create_tracker(arguments);
-                        return true;
-                    }
-                }
-                break;
-            //case CMDCH_TRACKER_UPDATE:
-            //    if(command_compare(command_str, COMMAND_TRACKER_UPDATE, &args_ind))
-            //    {
-            //        vector<string> arguments;
-            //        if(str_to_args(command_str.substr(args_ind), arguments))
-            //        {
-            //            this -> handle_update_tracker(arguments);
-            //            return true;
-            //        }
-            //    }
-            //    break;
+            if(command.arguments.size() == 1 && command.arguments[0] == "LIST")
+            {
+                this -> handle_req_list();
+                return true;
+            }
+        }
+        else if(command.name == COMMAND_GET)
+        {
+            if(command.arguments.size() == 1)
+            {
+                this -> handle_get_tracker(command.arguments[0]);
+                return true;
+            }
+        }
+        else if(command.name == COMMAND_TRACKER_CREATE)
+        {
+            if(command.arguments.size() == 5 || command.arguments.size() == 6)
+            {
+                this -> handle_create_tracker(command.arguments);
+                return true;
+            }
+        }
+        else if(command.name == COMMAND_TRACKER_UPDATE)
+        {
+            if(command.arguments.size() == 5)
+            {
+                //this -> handle_update_tracker(arguments);
+                //return true;
+            }
         }
 
         // Command string did not start with a valid command
@@ -198,10 +193,12 @@ namespace peer_to_peer
             _debug_print("Missing arguments");
             this -> send_result_string(COMMAND_TRACKER_CREATE, COMMAND_RESULT_FAIL);
             return; // still the command was right, technically
-        }; 
+        };
 
         /* My code again */
-        string tf_filename = this -> shared_directory + "/" + args[0] + TrackerFile::FILE_EXTENSION;
+        string tf_filename = args[0] + TrackerFile::FILE_EXTENSION;
+        if(!this -> shared_directory.empty())
+            tf_filename = this -> shared_directory + "/" + tf_filename;
         if(exists(tf_filename))
         {
             _debug_print("File already exists");

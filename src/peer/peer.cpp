@@ -2,6 +2,7 @@
 
 #include "util/networking/misc.hpp"
 #include "util/protocol/commands.hpp"
+#include "util/core.hpp"
 #include "util/misc.hpp"
 #include "util/strings.hpp"
 
@@ -17,41 +18,28 @@ using namespace peer_to_peer::peer;
 namespace peer_to_peer
 {
     ///
-    Peer::Peer()
-    {
-        sockaddr_in default_addr;
-        try_create_socket_address(
-            TRACKER_PORT,
-            nullopt,
-            &default_addr,
-            nullptr
-        );
-        
-        //default_addr.sin_family = AF_INET;
-        //default_addr.sin_port = htons(TRACKER_PORT);
-        //default_addr.sin_addr.s_addr = INADDR_ANY;
-        
+    Peer::Peer() :
+        tracker_socket_fd(-1),
+        tracker_listener(nullptr),
+        killswitch(false),
+        actively_listening(false),
+        downloader(nullptr)
+    {   
         this -> client_config = PeerClientConfig{
-            default_addr,
+            peer_identity(INADDR_ANY, TRACKER_PORT).as_socket_address(),
             1
         };
-        this -> tracker_socket_fd = -1;
-        this -> tracker_listener = nullptr;
-
-        this -> killswitch = false;
-        this -> actively_listening = false;
     }
     
     ///
-    Peer::Peer(PeerClientConfig clientConfig)
-    {
-        this -> client_config = clientConfig;
-        this -> tracker_socket_fd = -1;
-        this -> tracker_listener = nullptr;
-        
-        this -> killswitch = false;
-        this -> actively_listening = false;
-    }
+    Peer::Peer(PeerClientConfig clientConfig) :
+        client_config(clientConfig),
+        tracker_socket_fd(-1),
+        tracker_listener(nullptr),
+        killswitch(false),
+        actively_listening(false),
+        downloader(nullptr)
+    {}
 
     ///
     Peer::~Peer()
@@ -75,13 +63,14 @@ namespace peer_to_peer
 
             string received_str;
             int error_code;
-            receive_result str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str, &error_code);
-            if(str_result == receive_result::NO_BYTES)
+            receive_op_result str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str)
+                                            .store_errno_at(&error_code);
+            if(str_result.returned_value == receive_result::NO_BYTES)
             {
                 _debug_print("Connection suddenly terminated.");
                 break;
             }
-            else if(str_result == receive_result::ERROR)
+            else if(str_result.returned_value == receive_result::ERROR)
             {
                 _debug_print("Connection suddenly terminated with error code '" + to_string(error_code) + "'.");
                 break;
@@ -104,8 +93,8 @@ namespace peer_to_peer
                         // <# filename filesize fileMD5>
                         while(tf_count > 0)
                         {
-                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str, nullptr);
-                            if(str_result != receive_result::SUCCESS)
+                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str);
+                            if(str_result.returned_value != receive_result::SUCCESS)
                             {
                                 _debug_print("Connection suddenly terminated in the middle of list request.");
                                 terminated = true;
@@ -118,8 +107,8 @@ namespace peer_to_peer
                         // <REP LIST END>
                         if(!terminated)
                         {
-                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str, nullptr);
-                            if(str_result != receive_result::SUCCESS)
+                            str_result = try_receive_string(this -> tracker_socket_fd, buf, MAX_MSG_SIZE, &received_str);
+                            if(str_result.returned_value != receive_result::SUCCESS)
                             {
                                 _debug_print("Connection suddenly terminated in the middle of list request.");
                                 terminated = true;
@@ -138,7 +127,7 @@ namespace peer_to_peer
                         
                     }
                     // GET Response
-                    else if(resp_args[1] == "GET")
+                    else if(resp_args[1] == COMMAND_GET)
                     {
 
                     }
@@ -165,10 +154,10 @@ namespace peer_to_peer
     bool Peer::is_listening() { return this -> actively_listening; }
 
     ///
-    bool Peer::try_init_socket(int* error_code)
+    op_result Peer::try_init_socket()
     {
         if(this -> tracker_socket_fd >= 0)
-            return false;
+            return op_result::failure_no_error;
     
         tracker_socket_fd = socket(
             AF_INET,
@@ -176,45 +165,44 @@ namespace peer_to_peer
             0
         );
     
-        return !fails_with_errno(tracker_socket_fd < 0, error_code);
+        return op_result::from_boolean(tracker_socket_fd >= 0);
     }
 
     ///
-    bool Peer::try_connect(int* error_code)
+    op_result Peer::try_connect()
     {
         if(this -> tracker_socket_fd < 0)
-            return false;
+            return op_result::failure_no_error;
     
         sockaddr* tracker_socket_addr = (sockaddr*)(&this -> client_config.tracker_addr);
     
-        int success = connect(
+        op_result result = op_result::from_returned_int(connect(
             this -> tracker_socket_fd,
             tracker_socket_addr,
             sizeof(this -> client_config.tracker_addr)
-        );
+        ));
     
-        if(success == 0)
+        if(result)
         {
             this -> tracker_listener = new thread(&Peer::listen_to_tracker, this);
             this -> tracker_listener -> detach();
             _debug_print("Tracker listener thread started.");
         }
-        return !fails_with_errno(success == -1, error_code);
+        return result;
     }
 
     ///
-    bool Peer::try_send_to_tracker(std::string message, int len, int* error_code)
+    op_result Peer::try_send_to_tracker(std::string message, int len)
     {
         if(this -> tracker_socket_fd < 0)
-            return false;
+            return op_result::failure_no_error;
     
-        //std::string content = (std::to_string(len) +":"+ message);
-        size_t sentBytes = send_string(
+        ssize_t sentBytes = send_string(
             this -> tracker_socket_fd, 
             message
         );
     
-        return !fails_with_errno(sentBytes == -1, error_code);
+        return op_result::from_boolean(sentBytes > -1);
     }
 
     ///
@@ -238,6 +226,12 @@ namespace peer_to_peer
             close(this -> tracker_socket_fd);
             this -> tracker_socket_fd = -1;
             _debug_print("Socket closed.");
+        }
+
+        // Close file downloader
+        if(this -> downloader != nullptr)
+        {
+            delete this -> downloader;
         }
     }
 }

@@ -4,9 +4,11 @@
 #include "util/misc.hpp"
 #include "util/networking/peer_manager.hpp"
 
-// Unix Specification
+// C++ Standard Library
 #include <string>
 #include <system_error>
+
+// Unix Specification
 #include <unistd.h>
 
 using namespace std;
@@ -16,22 +18,23 @@ using PeerWorker = peer_to_peer::PeerManager::PeerWorker;
 namespace peer_to_peer
 {
     ///
-    PeerWorker::PeerWorker(PeerManager* manager, int peer_fd, const sockaddr_in& peer_ipv4, loop_rate_t work_rate, bool close_fd_on_completion) :
+    PeerWorker::PeerWorker(PeerManager* manager, int peer_fd, const peer_identity& peer_id, loop_rate_t work_rate, bool close_fd_on_completion, size_t message_buffer_size) :
         manager(manager),
         peer_fd(peer_fd),
-        peer_address(ip_addr_str(peer_ipv4)),
-        peer_port(peer_ipv4.sin_port),
+        work_thread(nullptr),
+        peer_id(peer_id),
         work_rate(work_rate),
         close_fd_on_completion(close_fd_on_completion),
         completed(false),
         killswitch(),
-        shutdown_reason(worker_shutdown_reason::NO_SHUTDOWN)
+        message_buffer_size(message_buffer_size),
+        shutdown_reason(worker_shutdown_reason::NO_SHUTDOWN),
+        error_code(0)
     {
-        this -> work_thread = new thread(&PeerWorker::work, this);
-        this -> work_thread -> detach();
-        
         this -> lock = new mutex();
         this -> killswitch.store(false);
+
+        this -> message_buffer = message_buffer_size > 0 ? new char[message_buffer_size] : nullptr;
     }
 
     ///
@@ -44,6 +47,19 @@ namespace peer_to_peer
         this -> wait_for_completion();
 
         delete this -> lock;
+
+        if(this -> message_buffer != nullptr)
+            delete[] this -> message_buffer;
+    }
+
+    ///
+    void PeerWorker::start_working()
+    {
+        if(this -> work_thread == nullptr)
+        {
+            this -> work_thread = new thread(&PeerWorker::work, this);
+            this -> work_thread -> detach();
+        }
     }
 
     ///
@@ -78,37 +94,11 @@ namespace peer_to_peer
     {
         if(this -> init_worker())
         {
-            char message_buffer[MAX_MESSAGE_BUFFER_SIZE];
             while(!(this -> killswitch.load()))
             {
                 this_thread::sleep_for(this -> work_rate);
 
-                fill_n(message_buffer, MAX_MESSAGE_BUFFER_SIZE, '\0');
-                int recvBytes = recv(this -> peer_fd, message_buffer, sizeof(message_buffer)-1, 0);
-                bool continue_work = false;
-
-                if (recvBytes == 0)
-                {
-                    continue_work = this -> handle_no_message();
-                    if(!continue_work)
-                        this -> shutdown_reason = worker_shutdown_reason::SELF_NO_MESSAGE;
-                }
-                else if(recvBytes > 0)
-                {
-                    continue_work = this -> handle_received_message(message_buffer, recvBytes);
-                    if(!continue_work)
-                        this -> shutdown_reason = worker_shutdown_reason::SELF_HANDLED_MESSAGE;
-                }
-                else
-                {
-                    int error_code = errno;
-                    this -> handle_reception_error(error_code);
-                    this -> shutdown_reason = worker_shutdown_reason::SELF_RECEPTION_ERROR;
-                    _debug_print("Stopping peer worker.");
-                    break;
-                }
-
-                if(!continue_work)
+                if(!this -> work_iterate())
                 {
                     _debug_print("Stopping peer worker.");
                     break;
@@ -144,39 +134,83 @@ namespace peer_to_peer
     ///
     bool PeerWorker::init_worker()
     {
-        _debug_print("Initializing worker assigned to peer " + this -> peer_address + ".");
+        _debug_print("Initializing worker assigned to peer " + this -> peer_id.as_string() + ".");
         return true;
+    }
+
+    ///
+    bool PeerWorker::work_iterate()
+    {
+        bool continue_work = false;
+        if(this -> message_buffer == nullptr)
+        {
+            this -> shutdown_reason = worker_shutdown_reason::SELF;
+            return false;
+        }
+
+        this -> lock -> lock();
+        fill_n(this -> message_buffer, this -> message_buffer_size, '\0');
+        int recvBytes = recv(this -> peer_fd, this -> message_buffer, this -> message_buffer_size, 0);
+
+        if (recvBytes == 0)
+        {
+            this -> lock -> unlock();
+            continue_work = this -> handle_no_message();
+            if(!continue_work)
+                this -> shutdown_reason = worker_shutdown_reason::SELF_NO_MESSAGE;
+        }
+        else if(recvBytes > 0)
+        {
+            continue_work = this -> handle_received_message(message_buffer, recvBytes);
+            this -> lock -> unlock(); // Message buffer needs protection while being handled
+            if(!continue_work)
+                this -> shutdown_reason = worker_shutdown_reason::SELF_HANDLED_MESSAGE;
+        }
+        else
+        {
+            this -> lock -> unlock();
+            this -> error_code = errno;
+            this -> handle_reception_error();
+            this -> shutdown_reason = worker_shutdown_reason::SELF_RECEPTION_ERROR;
+            //_debug_print("Stopping peer worker.");
+            return false;
+        }
+
+        return continue_work;
     }
 
     ///
     bool PeerWorker::handle_received_message(const char* message_buffer, size_t message_len)
     {
-        _debug_print("Received " + to_string(message_len) + " bytes from peer " + this -> peer_address + ".");
+        _debug_print("Received " + to_string(message_len) + " bytes from peer " + this -> peer_id.as_string() + ".");
         return true;
     }
 
     ///
     bool PeerWorker::handle_no_message()
     {
-        _debug_print("Received no bytes from peer " + this -> peer_address + "."); 
+        _debug_print("Received no bytes from peer " + this -> peer_id.as_string() + "."); 
         return false;
     }
 
     ///
-    void PeerWorker::handle_reception_error(int error_code)
+    void PeerWorker::handle_reception_error()
     {
-        if((errc)error_code == errc::not_a_socket)
+        errc ec = (errc)this -> error_code;
+        if(ec == errc::not_a_socket)
         {
-            _debug_print("Socket of peer " + this -> peer_address + " '" + to_string(this -> peer_fd) + "' is invalid.");
+            _debug_print("Socket of peer " + this -> peer_id.as_string() + " '" + to_string(this -> peer_fd) + "' is invalid.");
             return;
         }
 
-        _debug_print("An error occurred when attempting to receive a message from peer " + this -> peer_address + ". Error code is " + to_string(error_code) + ".");
+        _debug_print("An error occurred when attempting to receive a message from peer " + this -> peer_id.as_string() + ". Error code is " + to_string(error_code) + ".");
     }
 
     ///
     void PeerWorker::handle_shutdown()
     {
-        _debug_print("Peer worker for peer " + this -> peer_address + " is shutting down.");
+        _debug_print("Peer worker for peer " + this -> peer_id.as_string() + " is shutting down.");
+        if(this -> error_code != 0)
+            _debug_print("Error code was: " + to_string(this -> error_code));
     }
 }

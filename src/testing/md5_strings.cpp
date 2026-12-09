@@ -16,17 +16,10 @@ namespace testing
     int md5_strings()
     {
         // MD5 Hash
-        PROMPT("Content (for MD5 hash): ");
-        string md5_hash = md5_of_file(input).value_or("");
+        PROMPT("Filename (for MD5 hash): ");
+        string md5_hash = md5_of_file(input);
 
-        optional<string> hash = md5_of_string(input);
-        if(!hash.has_value())
-        {
-            cout << "Failed to convert string to MD5 hash." << endl;
-            return 1;
-        }
-
-        cout << "Hash of string: " << hash.value() << endl;
+        cout << "Hash of string: " << md5_hash << endl;
 
         const string fname = "temp";
         ofstream fileStream(fname);

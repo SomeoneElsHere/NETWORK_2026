@@ -1,6 +1,9 @@
 #pragma once
 
 #include "peer/config.hpp"
+#include "peer/file_downloader.hpp"
+
+#include "util/core.hpp"
 
 // C++ Standard Library
 #include <atomic>
@@ -43,6 +46,9 @@ namespace peer_to_peer
             /// Whether the tracker listener thread has completed
             //bool completed;
 
+            /// If a response to a GET command was received, the object responsible for downloading the file
+            MTFileDownloader* downloader;
+
         public:
             /**
              * Creates a new peer with the default client thread configuration
@@ -75,26 +81,24 @@ namespace peer_to_peer
 
             /**
              * Attempts to initialize the socket and tracker address this peer will use
-             * @param error_code The memory location to store the error code, if creating the socket fails
-             * @return true if creation of the socket was successful; otherwise, false
+             * @return The result indicating the success/failure of initializing the socket
              */
-            bool try_init_socket(int* error_code);
+            op_result try_init_socket();
 
             /**
              * Attempts to connect to the tracker server using the created socket
              * @param error_code The memory location to store the error code, if the connection attempt fails
-             * @return true if connection was successful; otherwise, false
+             * @return The result indicating the success/failure of connecting to the tracker server
              */
-            bool try_connect(int* error_code);
+            op_result try_connect();
 
             /**
              * Attempts to send a string message to the tracker
              * @param message The message to be sent
              * @param len The length of the message
-             * @param error_code The memory location to store the error code, if the send attempt fails
-             * @return true if the message was successfully sent; otherwise, false
+             * @return The result indicating the success/failure of sending the message to the tracker
              */
-            bool try_send_to_tracker(std::string message, int len, int* error_code);
+            op_result try_send_to_tracker(std::string message, int len);
 
             /**
              * Closes the connection with the tracker server (if one was established)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ctime>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -8,6 +9,13 @@ using namespace std;
 
 namespace peer_to_peer
 {
+    /**
+     * Writes a given string into an output stream (effectively a more verbose version of the << operator)
+     * @param dest_stream A reference to the output stream to write the string to
+     * @param str A reference to the string to be written
+     */
+    void write_string_to(ostream& dest_stream, const string& str);
+
     /* Adapted from Jankatay's "util.hpp" */
     
     /**

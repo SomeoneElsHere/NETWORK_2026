@@ -1,5 +1,6 @@
 #include "file_segmentation.hpp"
 
+#include "util/core.hpp"
 #include "util/misc.hpp"
 
 // C++ Standard Library
@@ -8,6 +9,7 @@
 
 // Unix Specification
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 using namespace std;
@@ -19,7 +21,7 @@ namespace peer_to_peer
     {
         if(shared_directory.empty())
             return this -> filename;
-        return shared_directory + "\\" + this -> filename;
+        return shared_directory + "/" + this -> filename;
     }
 
     ///
@@ -50,9 +52,9 @@ namespace peer_to_peer
     }
 
     ///
-    file_segment_state::file_segment_state(int sockfd) :
+    file_segment_state::file_segment_state(int sockfd, ssize_t* out_byte_count) :
         sockfd(sockfd),
-        out_byte_count(nullptr)
+        out_byte_count(out_byte_count)
     { this -> chunk_buffer = new char[MAX_CHUNK_SIZE]; }
 
     ///
@@ -63,7 +65,7 @@ namespace peer_to_peer
 
     ///
     file_segment_sendstate::file_segment_sendstate() :
-        file_segment_state(-1),
+        file_segment_state(-1, nullptr),
         fstr(nullptr)
     {}
 
@@ -81,36 +83,40 @@ namespace peer_to_peer
     }
 
     ///
-    bool file_segment_sendstate::try_send_chunk(size_t chunk_size, int* error_code)
+    op_result file_segment_sendstate::try_send_chunk(size_t chunk_size)
     {
         if(this -> sockfd == -1)
-            return false;
+            return op_result::failure_no_error;
 
         ssize_t sent_bytes = send(this -> sockfd, chunk_buffer, chunk_size, 0);
-        if(fails_with_errno(sent_bytes == -1, error_code))
-            return false;
+        op_result result = op_result::from_boolean(sent_bytes > -1);
+        if(!result)
+            return result;
 
         if(this -> out_byte_count != nullptr)
             *(this -> out_byte_count) = sent_bytes;
-        return true;
+        return result;
     }
 
     ///
-    file_segment_receivestate::file_segment_receivestate(int from_sockfd, ostream& to_fstr) :
-        file_segment_state(from_sockfd),
+    file_segment_receivestate::file_segment_receivestate(int from_sockfd, ostream& to_fstr, ssize_t* out_byte_count) :
+        file_segment_state(from_sockfd, out_byte_count),
         fstr(to_fstr)
     {}
 
     ///
-    bool file_segment_receivestate::try_receive_chunk(int* error_code)
+    op_result file_segment_receivestate::try_receive_chunk()
     {
         ssize_t received_bytes = recv(this -> sockfd, chunk_buffer, MAX_CHUNK_SIZE, 0);
-        if(fails_with_errno(received_bytes == -1, error_code))
-            return false;
+        op_result result = op_result::from_boolean(received_bytes > -1);
+        
+        if(!result)
+            return result;
 
         if(this -> out_byte_count != nullptr)
             *(this -> out_byte_count) = received_bytes;
-        return true;
+        
+        return op_result::success;
     }
 
     ///

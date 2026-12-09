@@ -9,21 +9,17 @@
 #include <string>
 #include <vector>
 
+#include "util/core.hpp"
+
 using namespace std;
 
 namespace peer_to_peer
 {
-    /// An IP address and port number used to identify a peer
-    typedef tuple<string, uint16_t> peer_identity_t;
-
     /// Information on a peer that can transmit a portion of an actual file
     struct PeerInfo
     {
-        /// The IP address of this peer
-        string addr;
-
-        /// The port this peer is connecting through
-        uint16_t port;
+        /// The IP address and port of this peer
+        peer_identity net_identity;
         
         /// This peer's start byte of the actual file
         size_t start_byte;
@@ -33,12 +29,6 @@ namespace peer_to_peer
 
         /// The timestamp at which (from the tracker's perspective) the peer...
         time_t time_stamp;
-
-        /**
-         * Retrieves the IP address/port pair used to identify this peer
-         * @return A tuple containing this peer's IP address and port number
-         */
-        peer_identity_t get_identity() const;
     };
 
     /* Adapted from Jankatay's "files.hpp" */
@@ -96,7 +86,7 @@ namespace peer_to_peer
             string md5;
 
             /// The peers that may transmit portions of the actual file
-            map<peer_identity_t, PeerInfo> peers;
+            map<peer_identity, PeerInfo> peers;
 
             /// A representational string that may be used for display purposes
             string quickstring; // Of form "file1name file1size file1MD5\n"
@@ -111,16 +101,6 @@ namespace peer_to_peer
              * Creates a tracker file
              */
             TrackerFile(string filename, size_t filesize, optional<string> description, string md5, vector<PeerInfo> peers);
-
-            /**
-             * Moves the data from an existing tracker file object to this one
-             */
-            //TrackerFile(TrackerFile&& source);
-
-            /**
-             * Cleans up resources relating to this tracker file
-             */
-            //~TrackerFile();
 
             /**
              * Attempts to parse a set of string arguments passed to createtracker as a tracker file.
@@ -183,6 +163,13 @@ namespace peer_to_peer
             string get_quick_string();
 
             /**
+             * Retrieves a path representing the tracker file that would store this object's data
+             * @param shared_directory Optional. The directory the tracker file would be located in
+             * @return A string-based path that can be used to reference this tracker file when written to/read from disk.
+             */
+            string get_tracker_filename(optional<string> shared_directory) const;
+
+            /**
              * Retrieves the tracker file's stored peers for the target file
              * @return The peers that may transmit portions of the actual file
              */
@@ -193,7 +180,7 @@ namespace peer_to_peer
              * @param peer_identity The tuple containing the IP address and port number of the peer to be removed
              * @return The peer data for the specified ip address and port, if available; otherwise, nullopt
              */
-            optional<PeerInfo> try_get_peer(peer_identity_t&& peer_identity) const;
+            optional<PeerInfo> try_get_peer(peer_identity&& peer_identity) const;
 
             /**
              * Attempts to retrieve a peer from this tracker file
@@ -222,7 +209,7 @@ namespace peer_to_peer
              * @param peer_identity The tuple containing the IP address and port number of the peer to be removed
              * @return true if the peer was found and successfully removed from this tracker file; otherwise, false
              */
-            bool try_remove_peer(peer_identity_t&& peer_identity);
+            bool try_remove_peer(peer_identity&& peer_identity);
 
             /**
              * Attempts to remove a peer from this tracker file, using an address and port

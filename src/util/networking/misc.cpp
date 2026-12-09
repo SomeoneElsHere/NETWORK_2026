@@ -1,5 +1,6 @@
 #include "misc.hpp"
 
+#include "util/core.hpp"
 #include "util/misc.hpp"
 #include "util/strings.hpp"
 
@@ -15,75 +16,68 @@ using namespace std;
 
 namespace peer_to_peer
 {
+    /////
+    //op_result try_create_socket_address(uint16_t port, optional<string> ip_address_str, sockaddr_in* out_addr)
+    //{
+    //    in_addr_t ip_address;
+    //    if(ip_address_str.has_value())
+    //    {
+    //        int success_raw = inet_pton(AF_INET, ip_address_str -> c_str(), &ip_address);
+    //        op_result conversion_result = op_result::from_boolean(success_raw == 1);
+    //        if(!conversion_result)
+    //            return conversion_result;
+    //    }
+    //    else
+    //    {
+    //        ip_address = INADDR_ANY;
+    //    }
+//
+    //    if(out_addr != nullptr)
+    //    {
+    //        *out_addr = sockaddr_in {
+    //            AF_INET,
+    //            htons(port),
+    //            ip_address
+    //        };
+    //    }
+//
+    //    return op_result::success;
+    //}
+
     ///
-    bool try_create_socket_address(uint16_t port, optional<string> ip_address_str, sockaddr_in* out_addr, int* error_code)
-    {
-        in_addr_t ip_address;
-        if(ip_address_str.has_value())
-        {
-            int conversion_success = inet_pton(AF_INET, ip_address_str -> c_str(), &ip_address);
-            if(fails_with_errno(conversion_success == -1, error_code))
-                return false;
-        }
-        else
-        {
-            ip_address = INADDR_ANY;
-        }
-
-        if(out_addr != nullptr)
-        {
-            *out_addr = sockaddr_in {
-                AF_INET,
-                htons(port),
-                ip_address
-            };
-        }
-
-        return true;
-    }
+    receive_op_result RECEIVE_SUCCESS() { return typed_result_from_value_no_error<receive_result>(receive_result::SUCCESS); }
 
     ///
-    receive_result try_receive_string(int sockfd, char buffer[], size_t buffer_size, string *received_str, int* error_code)
+    receive_op_result RECEIVE_NO_BYTES() { return typed_result_from_value_no_error<receive_result>(receive_result::NO_BYTES); }
+
+    ///
+    receive_op_result try_receive_string(int sockfd, char buffer[], size_t buffer_size, string *received_str)
     {
-        receive_result result = try_receive(sockfd, buffer, buffer_size, error_code);
-        if(result == receive_result::SUCCESS && received_str != nullptr)
+        receive_op_result result = try_receive(sockfd, buffer, buffer_size);
+        if(result.returned_value == receive_result::SUCCESS && received_str != nullptr)
             *received_str = string(buffer, buffer_size);
         return result;
     }
 
     ///
-    receive_result try_receive(int sockfd, char buffer[], size_t buffer_size, int* error_code)
+    receive_op_result try_receive(int sockfd, char buffer[], size_t buffer_size)
     {
         fill_n(buffer, buffer_size, '\0');
         int recvBytes = recv(sockfd, buffer, buffer_size-1, 0);
-        if (recvBytes > 0)
-        {
-            return receive_result::SUCCESS;
-        }
-        else if(fails_with_errno(recvBytes <= -1, error_code))
-        {
-            return receive_result::ERROR;
-        }
+        if(recvBytes > 0)
+            return typed_result_from_value_no_error(receive_result::SUCCESS);
         else
-        {
-            return receive_result::NO_BYTES;
-        }
+            return typed_result_from_errno(
+                receive_result::ERROR,
+                receive_result::NO_BYTES
+            );
     }
 
     /* Adapted from Jankatay's "util.hpp" */
 
     ///
-    string ip_addr_str(const sockaddr_in& peer_ipv4)
-    {
-        char ipaddr[INET_ADDRSTRLEN];
-        inet_ntop(
-            AF_INET,
-            &(peer_ipv4.sin_addr),
-            ipaddr,
-            INET_ADDRSTRLEN
-        ); //get ip as char*
-
-        return string(ipaddr);
+    ssize_t send_string(int sockfd, string&& msg) {
+        return send(sockfd, msg.c_str(), msg.length(), 0);
     }
 
     ///
@@ -134,24 +128,6 @@ namespace peer_to_peer
       
         return addrList; // success
     }
-
-    /// 
-    //bool try_parse_address(string ip_addr_str, in_addr_t* out_addr) {
-    //    // sanitize and init
-    //    sockaddr_in bin_ipv4;
-    //    sockaddr_in6 bin_ipv6;
-    //      
-    //    // convert and see
-    //    const char* ip_addr_cstr = ip_addr_str.c_str();
-    //    if(!inet_pton(AF_INET, ip_addr_cstr, &bin_ipv4)) return false;
-    //    if(!inet_pton(AF_INET, ip_addr_cstr, &bin_ipv6)) return false;
-//
-    //    if(out_addr != nullptr)
-    //    {
-    //        *out_addr = inet_pton(AF_INET, ip_addr_cstr, )
-    //    }
-    //    return true;
-    //}
 
     ///
     bool valid_address(string ip) {

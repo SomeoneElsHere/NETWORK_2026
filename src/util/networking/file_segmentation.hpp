@@ -1,5 +1,7 @@
 #pragma once
 
+#include "util/core.hpp"
+
 #include <istream>
 
 using namespace std;
@@ -103,8 +105,9 @@ namespace peer_to_peer
         /**
          * Creates a new file segment state
          * @param sockfd The file descriptor of the socket used to send/receive peer data
+         * @param out_byte_count The location in memory to store the number of bytes written during the last chunk operation
          */
-        file_segment_state(int sockfd);
+        file_segment_state(int sockfd, ssize_t* out_byte_count);
 
         /**
          * Destroys the buffer stored within this file segment
@@ -145,9 +148,8 @@ namespace peer_to_peer
          * Attempts to send the contents of the chunk buffer through the socket.
          * The number of bytes actually sent are stored at the location in memory pointed to by out_byte_count.
          * @param chunk_size The number of bytes within the chunk buffer to send
-         * @param error_code The memory location to store the error code, if the send attempt fails
          */
-        bool try_send_chunk(size_t chunk_size, int* error_code);
+        op_result try_send_chunk(size_t chunk_size);
 
     } file_segment_sendstate;
 
@@ -163,15 +165,15 @@ namespace peer_to_peer
          * Creates a new file segment receiving state
          * @param from_sockfd The file descriptor of the socket used to receive data from a peer
          * @param to_fstr The input stream representing the file to being received
+         * @param out_byte_count The location in memory to store the number of bytes written during the last chunk operation
          */
-        file_segment_receivestate(int from_sockfd, ostream& to_fstr);
+        file_segment_receivestate(int from_sockfd, ostream& to_fstr, ssize_t* out_byte_count);
 
         /**
          * Attempts to receive bytes through the socket and store them in the chunk buffer.
          * The number of bytes actually received are stored at the location in memory pointed to by out_byte_count.
-         * @param error_code The memory location to store the error code, if the receive attempt fails
          */
-        bool try_receive_chunk(int* error_code);
+        op_result try_receive_chunk();
 
         /**
          * Attempts to write the next chunk of the file stream.

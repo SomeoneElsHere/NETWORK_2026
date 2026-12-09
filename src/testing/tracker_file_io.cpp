@@ -1,5 +1,6 @@
 #include "test_macros.hpp"
 
+#include "util/core.hpp"
 #include "util/protocol/tracker_files.hpp"
 #include "util/md5.hpp"
 
@@ -42,8 +43,8 @@ namespace testing
             for(PeerInfo pinf : t_file.get_peers())
             {
                 cout << "---" << endl;
-                cout << "IP Address: " << pinf.addr << endl;
-                cout << "Port: " << pinf.port << endl;
+                cout << "IP Address: " << pinf.net_identity.get_ipv4_address_string() << endl;
+                cout << "Port: " << pinf.net_identity.get_port() << endl;
                 cout << "Start Byte: " << pinf.start_byte << endl;
                 cout << "End Byte: " << pinf.end_byte << endl;
                 cout << "Timestamp: " << pinf.time_stamp << endl;
@@ -97,7 +98,14 @@ namespace testing
 
             // Port
             PROMPT("Port: ");
-            uint16_t port = stoi(input);
+            string port_str = input;
+
+            peer_identity peer_id;
+            if(peer_identity::try_create_from_strings(ip_addr, port_str, &peer_id))
+            {
+                cout << "Invalid IP address and/or port." << endl;
+                continue;
+            }
 
             // Start Byte
             PROMPT("Start Byte: ");
@@ -113,8 +121,7 @@ namespace testing
             peers.push_back(
                 PeerInfo
                 {
-                    ip_addr,
-                    port,
+                    peer_id,
                     startbyte,
                     endbyte,
                     timestamp

@@ -12,6 +12,13 @@ constexpr int seconds_per_day = seconds_per_hour * 24;
 
 namespace peer_to_peer
 {
+    ///
+    void write_string_to(ostream &dest_stream, const string &str)
+    {
+        if(!str.empty())
+            dest_stream.write(str.c_str(), str.length());
+    }
+
     /* Adapted from Jankatay's "util.hpp" */
 
     ///

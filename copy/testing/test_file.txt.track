@@ -1,7 +1,6 @@
 Filename: test_file.txt
-Filesize: 4
+Filesize: 16504
 Description: 
-MD5: 098f6bcd4621d373cade4e832627b4f6
+MD5: c20a3bcceed7996e2f037702a9f90fde
 #list of peers follows next
-127.0.0.1:10101:0:4:1796337370
-192.168.1.80:2:4:4:1796337385
+127.0.0.1:10101:0:16504:1796705304

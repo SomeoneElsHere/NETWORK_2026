@@ -1,5 +1,6 @@
 #include "peer/config.hpp"
 #include "peer/peer.hpp"
+#include "util/core.hpp"
 
 #include <iostream>
 
@@ -18,27 +19,27 @@ int main()
         return 1;
     }
 
-    int error_code = 0;
+    op_result result;
     Peer peer(clientConfig.value());
 
     cout << "Attempting to open the socket..." << endl;
-    if(!peer.try_init_socket(&error_code))
+    ;
+    if(!(result = peer.try_init_socket()))
     {
-        cout << "Could not open a socket for connection. Error code: " << error_code << endl;
+        cout << "Could not open a socket for connection. Error code: " << result.error_code << endl;
         return 2;
     }
     
     cout << "Attempting to establish a connection..." << endl;
-    if(!peer.try_connect(&error_code))
+    if(!(result = peer.try_connect()))
     {
-        cout << "Connection could not be successfully established. Error code: " << error_code << endl;
+        cout << "Connection could not be successfully established. Error code: " << result.error_code << endl;
         return 3;
     }
 
     cout << "Connection successfully established." << endl;
-    
+
     string message;
-    bool sentSuccess;
     do {
         message.clear();
         getline(cin, message);
@@ -47,16 +48,17 @@ int main()
 
         try
         {
-            sentSuccess = peer.try_send_to_tracker(message, message.length() - 1, &error_code);
-            if(!sentSuccess)
-                cout << "Message failed to send. Error code: " << error_code << endl;
+            result = peer.try_send_to_tracker(message, message.length() - 1);
+            if(!result)
+                cout << "Message failed to send. Error code: " << result.error_code << endl;
         }
         catch (...) {
-            sentSuccess = false;
+            result.succeeded = false;
+            result.error_code = 0;
             cout << "An exception was thrown while trying to send message." << endl;
         }
     }
-    while(sentSuccess);
+    while(result.succeeded);
 
     peer.close_peer();
 

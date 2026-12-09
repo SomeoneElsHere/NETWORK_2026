@@ -7,6 +7,7 @@
 // Unix Specification
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <optional>
 #include <unistd.h>
 
 using namespace std::chrono;
@@ -39,9 +40,10 @@ namespace peer_to_peer
              * Creates a new tracker server peer worker to be assigned to a peer
              * @param peer_fd The file descriptor of the peer
              * @param peer_ipv4 The IP address of the assigned peer
+             * @param _ An optional piece of data. Unused.
              * @return A tracker server peer worker
              */
-            PeerWorker* create_new_worker(int peer_fd, sockaddr_in peer_ipv4) override;
+            PeerWorker* create_new_worker(int peer_fd, sockaddr_in peer_ipv4, optional<void*> _) override;
     };
 
     class Tracker

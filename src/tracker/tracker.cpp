@@ -10,6 +10,7 @@
 // C++ Standard Library
 #include <filesystem>
 #include <netinet/in.h>
+#include <optional>
 #include <string>
 
 // Unix Specification
@@ -33,10 +34,10 @@ namespace peer_to_peer
     {}
 
     ///
-    PeerWorker* TrackerPeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4)
+    TrackerPeerManager::PeerWorker* TrackerPeerManager::create_new_worker(int peer_fd, sockaddr_in peer_ipv4, optional<void*> _)
     {
-        return new TrackerWorker(
-            this -> shared_directory,
+        return new TrackerPeerManager::TrackerWorker(
+            this,
             peer_fd,
             peer_ipv4,
             true
@@ -102,6 +103,7 @@ namespace peer_to_peer
 
         // Initialize peer manager
         this -> peer_manager = new TrackerPeerManager(this -> tracker_config);
+        this -> peer_manager -> start_managing();
 
         return true;
     }

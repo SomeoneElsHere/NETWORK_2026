@@ -12,8 +12,6 @@ COMPILE := g++ \
 LINK := g++ \
 			$(COMMON_FLAGS) \
 			$(COMMON_DEBUG_FLAGS) \
-			$(LINK_FLAGS) \
-			$(LINK_DEBUG_FLAGS) \
 			-o
 
 # -- Common build targets --

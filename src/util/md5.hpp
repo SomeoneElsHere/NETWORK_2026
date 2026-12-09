@@ -16,21 +16,21 @@ namespace peer_to_peer
      * @param file The filename of the file to calculate an MD5 hash for
      * @return A string containing the MD5 hash, if successful; otherwise, nullopt
      */
-    optional<string> md5_of_file(const char* file);
+    string md5_of_file(const char* file);
 
     /**
      * Wrapper function to calculate the MD5 of a file easily
      * @param file The filename of the file to calculate an MD5 hash for
      * @return A string containing the MD5 hash, if successful; otherwise, nullopt
      */
-    optional<string> md5_of_file(string file);
+    string md5_of_file(string file);
 
     /**
      * Wrapper function to calculate the MD5 of a file easily
      * @param file The filesystem path to the file to calculate an MD5 hash for
      * @return A string containing the MD5 hash, if successful; otherwise, nullopt
      */
-    optional<string> md5_of_file(path& file);
+    string md5_of_file(path& file);
 
     /**
      * Wrapper function to calculate the MD5 of a C-string easily

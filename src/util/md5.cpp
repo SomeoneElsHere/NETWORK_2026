@@ -16,20 +16,22 @@ namespace peer_to_peer
     /* Adapted from Jankatay's "util.hpp" */
 
     ///
-    optional<string> md5_of_file(const char* file) {
+    string md5_of_file(const char* file) {
       char buf[MD5_DIGEST_STRING_LENGTH];
+      int len = MD5_DIGEST_STRING_LENGTH;
       MD5_CTX context = {};
       MD5Init(&context);
       MD5File(file, buf);
       MD5End(&context, NULL);
-      return string(buf);
+      string str = string(buf, len - 1);
+      return str;
     }
     
     ///
-    optional<string> md5_of_file(string file) { return md5_of_file(file.c_str()); }
+    string md5_of_file(string file) { return md5_of_file(file.c_str()); }
 
     ///
-    optional<string> md5_of_file(path& file) { return md5_of_file(file.string()); }
+    string md5_of_file(path& file) { return md5_of_file(file.string()); }
 
     ///
     optional<string> md5_of_string(const char* text, size_t length)

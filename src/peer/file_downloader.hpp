@@ -1,6 +1,6 @@
 #pragma once
 
-#include "peer/peer.hpp"
+#include "util/core.hpp"
 #include "util/networking/file_segmentation.hpp"
 #include "util/networking/peer_manager.hpp"
 #include "util/networking/peer_worker.hpp"
@@ -8,7 +8,9 @@
 #include "util/protocol/tracker_files.hpp"
 
 #include <fstream>
+#include <mutex>
 #include <sstream>
+#include <thread>
 
 using namespace std;
 
@@ -18,9 +20,10 @@ namespace peer_to_peer
     static constexpr size_t MAX_CONCURRENT_PEER_REQUESTS = 16;
 
     /**
-     * An object that connects to multiple peers at once in order to acquire segments
+     * An object that connects to multiple peers at once in order to acquire segments,
+     * which it combines together until the complete file is obtained
      */
-    class MTFileAssembler;
+    class MTFileDownloader;
 
     /**
      * A peer manager used by peers to acquire file segments from multiple other peers concurrently
@@ -35,20 +38,29 @@ namespace peer_to_peer
 
         private:
             /// The owner of this peer manager
-            MTFileAssembler* owner;
+            MTFileDownloader* owner;
 
         public:
             /**
              * Creates a new peer manager for a file assembler
              * @param owner The file assembler that owns this peer manager
              */
-            MTFAPeerManager(MTFileAssembler* owner);
+            MTFAPeerManager(MTFileDownloader* owner);
+
+            /**
+             * Attempts to open a peer connection and create a worker for a given file segment
+             * @param peer_ipv4 The IP address and port of the peer to attempt connection to
+             * @param segment_info A reference to the file segment information
+             * @return The result indicating the success/failure of opening the peer connection
+             */
+            op_result try_open_segment_peer_connection(sockaddr_in peer_ipv4, const file_segment_info& segment_info);
 
         protected:
             /**
              * Creates a new file segment worker
+             * @param data The data segment used by the worker
              */
-            PeerWorker* create_new_worker(int peer_fd, sockaddr_in peer_ipv4) override;
+            PeerWorker* create_new_worker(int peer_fd, sockaddr_in peer_ipv4, optional<void*> data) override;
     };
 
     ///    
@@ -63,9 +75,15 @@ namespace peer_to_peer
             
             /// The current byte of this file segment worker
             size_t current_byte;
+
+            /// The number of bytes written/read during the last chunk operation
+            ssize_t last_bytes;
             
             /// The stream used to write to the destination file
             ofstream dest_file;
+
+            /// A structure representing a GET command to be issued by this segment worker to retrieve a chunk
+            command_instance get_command;
 
         protected:
             /// Mutex lock used to prevent multiple segment workers from trying to write to the file at the same time
@@ -77,6 +95,9 @@ namespace peer_to_peer
             
             /// The position within the segment this worker is covering
             file_segment_position segment_position;
+
+            /// The filename used to store this segment
+            const string segment_filename;
 
             /**
              * Creates a new peer worker that will obtain a file segment
@@ -109,39 +130,62 @@ namespace peer_to_peer
             bool init_worker() override;
 
             ///
-            bool handle_no_message() override;
-
-            ///
-            bool handle_received_message(const char* message_buffer, size_t message_len) override;
-
-            ///
-            void handle_reception_error(int error_code) override;
+            bool work_iterate() override;
 
             ///
             void handle_shutdown() override;
 
         private:
-
+            /**
+             * Attempts to send a GET request to the peer for the next chunk
+             * @return The result indicating the success/failure of sending the GET command
+             */
+            op_result try_request_next_chunk();
     };
 
     ///
-    class MTFileAssembler
+    class MTFileDownloader
     {
-        public:
-            /// The shared directory
-            const string& shared_directory;
-            
         private:
             /// The tracker file that determines where this object should obtain each segment
             TrackerFile& file_info;
-            
-            /// The peer manager responsible for managing connections to different peers for the purposes of requesting file data
-            MTFAPeerManager peer_manager;
 
+            /// The thread that will wait as segments become fully downloaded, combining them
+            thread* assembly_thread;
+            
         public:
+            /// The shared directory
+            const string& shared_directory;
+
+            /// The peer manager responsible for managing connections to different peers for the purposes of requesting file data
+            MTFAPeerManager* peer_manager;
+
             /**
              * Creates a new multithreaded file assembler
              */
-            MTFileAssembler(const string& shared_directory, TrackerFile& file_info);
+            MTFileDownloader(TrackerFile& file_info, const string& shared_directory);
+
+            /**
+             * Cleans up the resources used by this file assembler
+             */
+            ~MTFileDownloader();
+
+            /**
+             * Attempts to assemble the file detailed in the tracker file,
+             * seeking out the peers holding the parts needed for the file to be able to be assembled
+             */
+            bool start_download();
+
+            /**
+             * Checks whether the full file is completely downloaded and assembled
+             * @return true if the file is fully complete and this assembler is no longer needed; otherwise, false
+             */
+            bool is_file_finished();
+        
+        private:
+            /**
+             * Thread function for waiting for file segments to be downloaded so that they may be assembled
+             */
+            void assemble_file();
     };
 }

@@ -7,6 +7,40 @@ using namespace std;
 namespace peer_to_peer
 {
     ///
+    bool command_instance::try_write_to(ostream& to_str) const
+    {
+        to_str.put(CH_COMMAND_OPEN);
+        write_string_to(to_str, this -> name);
+        if(!this -> arguments.empty())
+        {
+            for(string arg : this -> arguments)
+            {
+                to_str.put(' ');
+                write_string_to(to_str, arg);
+            }
+        }
+
+        to_str.put(CH_COMMAND_CLOSE);
+        return to_str.good();
+    }
+
+    ///
+    string command_instance::as_string() const
+    {
+        string str = CH_COMMAND_OPEN + this -> name;
+
+        if(!this -> arguments.empty())
+        {
+            for(string arg : this -> arguments)
+            {
+                str += ' ' + arg;
+            }
+        }
+
+        return str + CH_COMMAND_CLOSE;
+    }
+
+    ///
     bool try_get_command(const char buffer[], size_t length, command_instance* out_command)
     {
         string cmd_str;

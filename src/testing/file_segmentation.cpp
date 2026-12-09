@@ -1,6 +1,8 @@
 #include "test_macros.hpp"
 
+#include "peer/file_request.hpp"
 #include "util/networking/file_segmentation.hpp"
+#include "util/core.hpp"
 #include "util/networking/misc.hpp"
 #include "util/protocol/commands.hpp"
 #include "util/md5.hpp"
@@ -132,8 +134,7 @@ namespace testing
             CLOSE_LISTEN_FD
         STEP_END
 
-        sockaddr_in bind_address;
-        try_create_socket_address(port, nullopt, &bind_address, nullptr);
+        sockaddr_in bind_address = peer_identity(INADDR_ANY, port).as_socket_address();
         
         STEP_BEGIN(step_setsockopt(sockfd))
             CLOSE_LISTEN_FD
@@ -215,7 +216,7 @@ namespace testing
             fstr.ignore(f_info.start_byte);
 
             state.clear_buffer();
-            STEP_BEGIN(state.try_read_chunk() && state.try_send_chunk(f_info.total_bytes(), &error_code_store))
+            STEP_BEGIN(state.try_read_chunk() && state.try_send_chunk(f_info.total_bytes()))
                 cout << "File chunk could not be sent." << endl;
                 CLOSE_RECEIVER_FD
                 CLOSE_FSTR
@@ -231,7 +232,7 @@ namespace testing
     #define APPEND_TO_TXTSTREAM(istr, txt) { string txtstr = txt; istr.write(txtstr.c_str(), txtstr.length()); }
 
     /// Test method that demonstrates the ability to receive files from a host
-    int file_receiver()
+    int file_receiver_old()
     {
         PROMPT("Enter filename: ");
         string filename = input;
@@ -255,10 +256,10 @@ namespace testing
         STEP_END
         PeerInfo& first_peer = peers[0];
 
-        sockaddr_in sender_addr;
-        STEP_BEGIN(try_create_socket_address(first_peer.port, first_peer.addr, &sender_addr, &error_code_store))
-            cout << "Invalid IP address/port format." << endl;
-        STEP_END
+        sockaddr_in sender_addr = first_peer.net_identity.as_socket_address();
+        //STEP_BEGIN(try_create_socket_address(first_peer.port, first_peer.addr, &sender_addr))
+        //    cout << "Invalid IP address/port format." << endl;
+        //STEP_END
 
         int sender_sockfd;
         STEP_BEGIN(step_open_socket(sender_sockfd))
@@ -290,8 +291,7 @@ namespace testing
         file_segment_position byte_pos(info, current_byte);
 
         ssize_t received_bytes;
-        file_segment_receivestate state(sender_sockfd, to_fstr);
-        state.out_byte_count = &received_bytes;
+        file_segment_receivestate state(sender_sockfd, to_fstr, &received_bytes);
 
         do
         {
@@ -315,7 +315,7 @@ namespace testing
             STEP_END
             
             state.clear_buffer();
-            STEP_BEGIN(state.try_receive_chunk(&error_code_store) && state.try_write_chunk(received_bytes))
+            STEP_BEGIN(state.try_receive_chunk().store_errno_at(&error_code_store) && state.try_write_chunk(received_bytes))
                 cout << "Failed to receive chunk: " << to_string(error_code_store) << endl;
                 CLOSE_SENDER_FD
                 CLOSE_TOFSTR
@@ -328,6 +328,58 @@ namespace testing
 
         CLOSE_TOFSTR
         CLOSE_SENDER_FD
+        return 0;
+    }
+
+    /// Test method that demonstrates the ability to receive files from a host
+    int file_receiver()
+    {
+        PROMPT("Enter filename: ");
+        string filename = input;
+        ifstream fstr(filename + TrackerFile::FILE_EXTENSION);
+        STEP_BEGIN(fstr.is_open())
+            cout << "Tracker file could not be opened for reading.";
+        STEP_END
+
+        TrackerFile t_file;
+        STEP_BEGIN(TrackerFile::try_parse_from_stream(fstr, &t_file))
+            cout << "Tracker file could not successfully be opened for reading.";
+            CLOSE_FSTR
+        STEP_END
+        CLOSE_FSTR
+
+        cout << "Tracker file successfully loaded." << endl;
+        
+        vector<PeerInfo> peers = t_file.get_peers();
+        STEP_BEGIN(!peers.empty())
+            cout << "Tracker file contained no peers." << endl;
+        STEP_END
+        PeerInfo& first_peer = peers[0];
+
+        sockaddr_in sender_addr = first_peer.net_identity.as_socket_address();
+
+        //op_result r = try_create_socket_address(first_peer.port, first_peer.addr, &sender_addr)
+        //                .store_errno_at(&error_code_store);
+//
+        //STEP_BEGIN(r)
+        //    cout << "Invalid IP address/port format." << endl;
+        //STEP_END
+        
+        // -- Start FileReceiver usage
+
+        MTFileDownloader file_downloader(t_file, "shared");
+        file_segment_info info{
+            filename,
+            0,
+            t_file.get_filesize()
+        };
+
+        STEP_BEGIN(file_downloader.peer_manager -> try_open_segment_peer_connection(sender_addr, info))
+            cout << "Failed to open peer segment connection." << endl;
+        STEP_END
+        
+        while(file_downloader.peer_manager -> get_worker_count() > 0) {} // Wait until peer worker finishes.
+
         return 0;
     }
 }

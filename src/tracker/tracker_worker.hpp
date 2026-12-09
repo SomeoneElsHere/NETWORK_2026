@@ -2,6 +2,7 @@
 
 #include "tracker/tracker.hpp"
 #include "util/networking/peer_worker.hpp"
+#include "util/protocol/commands.hpp"
 
 // C++ Standard Library
 #include <chrono>
@@ -21,8 +22,6 @@ namespace peer_to_peer
     static const string COMMAND_REQ_LIST = "REQ LIST";
     static constexpr char CMDCH_REQ_LIST = 'R';
 
-    /// The command string for GET
-    static const string COMMAND_GET = "GET";
     static constexpr char CMDCH_GET = 'G';
 
     /// The command string for createtracker
@@ -90,11 +89,11 @@ namespace peer_to_peer
 
         private:
             /**
-             * Attempts to parse and handle a command string sent by the peer this worker is assigned to
-             * @param command_str The command string sent by the peer
+             * Attempts to parse and handle a command sent by the peer this worker is assigned to
+             * @param command The command sent by the peer
              * @return true if the command was recognized and handled; otherwise, false
              */
-            bool try_handle_command(const string& command_str);
+            bool try_handle_command(const command_instance& command);
 
             /**
              * Sends a list containing all tracker files accessible by this worker

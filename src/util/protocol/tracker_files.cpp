@@ -1,5 +1,6 @@
 #include "tracker_files.hpp"
 
+#include "util/core.hpp"
 #include "util/networking/misc.hpp"
 #include "util/md5.hpp"
 #include "util/strings.hpp"
@@ -19,9 +20,6 @@ using namespace std::filesystem;
 
 namespace peer_to_peer
 {
-    ///
-    peer_identity_t PeerInfo::get_identity() const { return peer_identity_t(this -> addr, this -> port); }
-
     /* Adapted from Jankatay's "trackerfile.hpp" */
 
     ///
@@ -58,7 +56,8 @@ namespace peer_to_peer
     bool try_parse_peer_from_ut_args(vector<string> args, PeerInfo* out_peer)
     {
         // Peer IP Address & Port
-        if(!valid_address_and_port(args[0], args[1]))
+        peer_identity peer_id;
+        if(peer_identity::try_create_from_strings(args[0], args[1], &peer_id))
             return false;
 
         // Start Byte
@@ -72,14 +71,11 @@ namespace peer_to_peer
         if(out_peer != nullptr)
         {
             *out_peer = PeerInfo{
-                args[0],
-                0,
+                peer_id,
                 stoul(args[2]),
                 stoul(args[3]),
                 time(NULL)
             };
-
-            out_peer -> port = stoi(args[1]);
         }
 
         return true;
@@ -94,7 +90,7 @@ namespace peer_to_peer
         filesize(0),
         description(nullopt),
         md5(md5_of_string("").value()),
-        peers(map<peer_identity_t, PeerInfo>())
+        peers(map<peer_identity, PeerInfo>())
     {}
 
     ///
@@ -103,11 +99,11 @@ namespace peer_to_peer
         filesize(filesize),
         description(description),
         md5(md5),
-        peers(map<peer_identity_t, PeerInfo>())
+        peers(map<peer_identity, PeerInfo>())
     {
         for(PeerInfo pinf : peers) {
             this -> peers.insert_or_assign(
-                pinf.get_identity(),
+                pinf.net_identity,
                 pinf
             );
         }
@@ -130,7 +126,8 @@ namespace peer_to_peer
             return false;
 
         // Peer IP Address & Port
-        if(!valid_address_and_port(args[4], args[5]))
+        peer_identity peer_id;
+        if(!peer_identity::try_create_from_strings(args[4], args[5], &peer_id))
             return false;
 
         if(out_trackerfile != nullptr)
@@ -138,8 +135,7 @@ namespace peer_to_peer
             size_t filesize = stoul(args[1]);
 
             PeerInfo pinf;
-            pinf.addr = args[4];
-            pinf.port = stoi(args[5]);
+            pinf.net_identity = peer_id;
             pinf.start_byte = 0;
             pinf.end_byte = filesize;
             pinf.time_stamp = time(NULL);
@@ -329,15 +325,17 @@ namespace peer_to_peer
             else if(allRequiredFields && values.size() == 4)
             {
                 // Verify that the IP address and port strings are valid
-                if(!valid_address_and_port(key, values[0]))
+                peer_identity peer_id;
+                if(peer_identity::try_create_from_strings(key, values[0], &peer_id))
                     return false;
 
                 // Peer information
-                next_peer.addr = key;
-                next_peer.port = stoi(values[PINF_IND_PORT]);
-                next_peer.start_byte = stoi(values[PINF_IND_BYTE_START]);
-                next_peer.end_byte = stoi(values[PINF_IND_BYTE_END]);
-                next_peer.time_stamp = stol(values[PINF_IND_TIMESTAMP]);
+                next_peer = PeerInfo{
+                    peer_id,
+                    (size_t)stoi(values[PINF_IND_BYTE_START]),
+                    (size_t)stoi(values[PINF_IND_BYTE_END]),
+                    stol(values[PINF_IND_TIMESTAMP])
+                };
 
                 peers.push_back(next_peer);
                 next_peer = PeerInfo();
@@ -412,11 +410,12 @@ namespace peer_to_peer
     bool try_write_peerinfo(ostream& stream, PeerInfo& peer)
     {
         // IP Address
-        stream.write(peer.addr.c_str(), peer.addr.length());
+        string ipv4 = peer.net_identity.get_ipv4_address_string();
+        stream.write(ipv4.c_str(), ipv4.length());
         stream.put(TrackerFile::CH_KEY_DELIMITER);
 
         // Port
-        string num_str = to_string(peer.port);
+        string num_str = to_string(peer.net_identity.get_port());
         stream.write(num_str.c_str(), num_str.length());
         stream.put(TrackerFile::CH_KEY_DELIMITER);
         
@@ -467,7 +466,7 @@ namespace peer_to_peer
             return false;
 
         // Peer information
-        for(std::pair<const peer_identity_t, PeerInfo> pinf : this -> peers)
+        for(std::pair<const peer_identity, PeerInfo> pinf : this -> peers)
         {
             if(!try_write_peerinfo(stream, pinf.second))
                 return false;
@@ -495,7 +494,7 @@ namespace peer_to_peer
         vector<PeerInfo> peers;
         peers.reserve(this -> peers.size());
 
-        for(pair<const peer_identity_t, PeerInfo> peer : this -> peers)
+        for(pair<const peer_identity, PeerInfo> peer : this -> peers)
             peers.push_back(peer.second);
         return peers;
     }
@@ -510,7 +509,16 @@ namespace peer_to_peer
     }
 
     ///
-    optional<PeerInfo> TrackerFile::try_get_peer(peer_identity_t&& peer_identity) const
+    string TrackerFile::get_tracker_filename(optional<string> shared_directory) const
+    {
+        string result = this -> filename + FILE_EXTENSION;
+        if(shared_directory.has_value() && !shared_directory -> empty())
+            result = shared_directory.value() + "/" + result;
+        return result;
+    }
+
+    ///
+    optional<PeerInfo> TrackerFile::try_get_peer(peer_identity&& peer_identity) const
     {
         auto peer_it = this -> peers.find(peer_identity);
         if(peer_it != this -> peers.end())
@@ -523,18 +531,20 @@ namespace peer_to_peer
     ///
     optional<PeerInfo> TrackerFile::try_get_peer(const string& peer_addr, const uint16_t& peer_port) const
     {
-        return this -> try_get_peer(peer_identity_t(peer_addr, peer_port));
+        peer_identity peer_id;
+        if(!peer_identity::try_create_from_ip_string(peer_addr, peer_port, &peer_id))
+            return nullopt;
+
+        return this -> try_get_peer(std::move(peer_id));
     }
 
     ///
     bool TrackerFile::try_add_peer(PeerInfo&& peer)
     {
-        peer_identity_t peerid = peer.get_identity();
-
         // Don't add it if it already exists
-        if(this -> peers.find(peerid) == this -> peers.end())
+        if(this -> peers.find(peer.net_identity) == this -> peers.end())
         {
-            this -> peers.insert_or_assign(peerid, peer);
+            this -> peers.insert_or_assign(peer.net_identity, peer);
             return true;
         }
 
@@ -549,7 +559,7 @@ namespace peer_to_peer
     }
 
     ///
-    bool TrackerFile::try_remove_peer(peer_identity_t&& peer_identity)
+    bool TrackerFile::try_remove_peer(peer_identity&& peer_identity)
     {
         // Don't remove it if it doesn't exists
         auto peer_it = this -> peers.find(peer_identity);
@@ -565,18 +575,21 @@ namespace peer_to_peer
     ///
     bool TrackerFile::try_remove_peer(const string& peer_addr, const uint16_t& peer_port)
     {
+        peer_identity peer_id;
+        if(!peer_identity::try_create_from_ip_string(peer_addr, peer_port, &peer_id))
+            return false;
+        
         // Convert reference to rvalue format
-        return this -> try_remove_peer(peer_identity_t(peer_addr, peer_port));
+        return this -> try_remove_peer(std::move(peer_id));
     }
 
     ///
     bool TrackerFile::try_update_peer(PeerInfo&& peer)
     {
         // Don't update it if it doesn't exist
-        peer_identity_t peerid = peer.get_identity();
-        if(this -> peers.find(peerid) != this -> peers.end())
+        if(this -> peers.find(peer.net_identity) != this -> peers.end())
         {
-            this -> peers[peerid] = std::move(peer);
+            this -> peers[peer.net_identity] = std::move(peer);
             return true;
         }
 
@@ -587,10 +600,9 @@ namespace peer_to_peer
     bool TrackerFile::try_update_peer(const PeerInfo& peer)
     {
         // Don't update it if it doesn't exist
-        peer_identity_t peerid = peer.get_identity();
-        if(this -> peers.find(peerid) != this -> peers.end())
+        if(this -> peers.find(peer.net_identity) != this -> peers.end())
         {
-            PeerInfo& old_peer = this -> peers[peerid];
+            PeerInfo& old_peer = this -> peers[peer.net_identity];
             old_peer.start_byte = peer.start_byte;
             old_peer.end_byte = peer.end_byte;
             old_peer.time_stamp = peer.time_stamp;
