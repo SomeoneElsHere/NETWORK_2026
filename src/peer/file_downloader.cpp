@@ -96,7 +96,7 @@ namespace peer_to_peer
     }
 
     ///
-    bool FileSegmentWorker::is_open() { _debug_print("Testing for file stream opening..."); return this -> segment_state.fstr -> is_open(); }
+    bool FileSegmentWorker::is_open() { _debug_print("Testing for file stream opening..."); return this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open(); }
 
     ///
     bool FileSegmentWorker::init_worker()
@@ -127,6 +127,8 @@ namespace peer_to_peer
             this -> error_code = received.error_code;
             return false;
         }
+
+        _debug_print("Attempting to write chunk to file...");
 
         if(!this -> segment_state.try_write_chunk(this -> last_bytes))
         {
@@ -221,16 +223,20 @@ namespace peer_to_peer
             end_byte
         }, this -> get_manager() -> owner->shared_directory);
 
-        ofstream new_fstr(fname);
-        if(!new_fstr.is_open())
+        ofstream* new_fstr = new ofstream(fname);
+        if(!new_fstr -> is_open())
         {
             // Oh no
+            delete new_fstr;
             return false;
         }
 
         if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+        {
             this -> segment_state.fstr -> close();
-        this -> segment_state.fstr = &new_fstr;
+            delete this -> segment_state.fstr;
+        }
+        this -> segment_state.fstr = new_fstr;
         return true;
     }
 
