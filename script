@@ -227,7 +227,6 @@ function step3() {
 				send_peer "$i" "$cmd1"; sleep 1
 				send_peer "$i" "$cmd2"; sleep 1
 		done
-		sleep 10
 
 		# start them
 		for i in {9..13}; do
@@ -236,10 +235,10 @@ function step3() {
 
 		# close peer1 and peer2
 		# TODO: replace with exit instead of kill for nathan's version
+		echo "peer1 exited" >>2
 		kill "${peer[1]}"	2>/dev/null
-		echo "peer1 exited" >> ./peer1/output
+		echo "peer2 exited" >>2
 		kill "${peer[2]}" 2>/dev/null
-		echo "peer2 exited" >> ./peer1/output
 
 		# have them follow the steps
 		for i in {9..13}; do
