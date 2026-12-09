@@ -437,7 +437,7 @@ namespace peer_to_peer
     }
 
     ///
-    bool TrackerFile::try_write_to_stream(ostream& stream) const
+    bool TrackerFile::try_write_to_stream(ostream& stream)
     {
         if(!stream.good())
         {
@@ -477,19 +477,19 @@ namespace peer_to_peer
     }
 
     ///
-    string TrackerFile::get_filename() const { return this -> filename; }
+    string TrackerFile::get_filename() { return this -> filename; }
 
     ///
-    size_t TrackerFile::get_filesize() const { return this -> filesize; }
+    size_t TrackerFile::get_filesize() { return this -> filesize; }
 
     ///
-    optional<string> TrackerFile::get_description() const { return this -> description; }
+    optional<string> TrackerFile::get_description() { return this -> description; }
 
     ///
-    string TrackerFile::get_md5() const { return this -> md5; }
+    string TrackerFile::get_md5() { return this -> md5; }
 
     ///
-    vector<PeerInfo> TrackerFile::get_peers() const
+    vector<PeerInfo> TrackerFile::get_peers()
     {
         vector<PeerInfo> peers;
         peers.reserve(this -> peers.size());
@@ -509,7 +509,7 @@ namespace peer_to_peer
     }
 
     ///
-    string TrackerFile::get_tracker_filename(optional<string> shared_directory) const
+    string TrackerFile::get_tracker_filename(optional<string> shared_directory)
     {
         string result = this -> filename + FILE_EXTENSION;
         if(shared_directory.has_value() && !shared_directory -> empty())
@@ -518,7 +518,7 @@ namespace peer_to_peer
     }
 
     ///
-    optional<PeerInfo> TrackerFile::try_get_peer(peer_identity&& peer_identity) const
+    optional<PeerInfo> TrackerFile::try_get_peer(peer_identity&& peer_identity)
     {
         auto peer_it = this -> peers.find(peer_identity);
         if(peer_it != this -> peers.end())
@@ -529,7 +529,7 @@ namespace peer_to_peer
     }
 
     ///
-    optional<PeerInfo> TrackerFile::try_get_peer(const string& peer_addr, const uint16_t& peer_port) const
+    optional<PeerInfo> TrackerFile::try_get_peer(const string& peer_addr, const uint16_t& peer_port)
     {
         peer_identity peer_id;
         if(!peer_identity::try_create_from_ip_string(peer_addr, peer_port, &peer_id))

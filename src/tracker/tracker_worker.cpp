@@ -172,7 +172,7 @@ namespace peer_to_peer
         }
 
         // <REP END>
-        message = encapsulate(COMMAND_RESPONSE_PREFIX + "END");
+        message = encapsulate(COMMAND_RESPONSE_PREFIX + "LIST END");
         send_string(this -> get_peer_socket_fd(), message);
 
         cout << ("Peer " + this -> get_peer_str() + " requested tracker file list.") << endl;

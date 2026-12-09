@@ -20,13 +20,13 @@ namespace peer_to_peer
     typedef struct file_segment_info
     {
         /// The name of the file the segment belongs to
-        const string& filename;
+        string filename;
 
         /// The byte within the file this segment starts covering from
-        const size_t start_byte;
+        size_t start_byte;
 
         /// The byte within the file this segment stops covering before
-        const size_t end_byte;
+        size_t end_byte;
 
         /**
          * Concatenates a shared directory path with the segment's source filename
@@ -130,7 +130,7 @@ namespace peer_to_peer
          * The stream that reads chunk data from the file.
          * Must point to an istream object before try_read_chunk can succeed.
          */
-        istream* fstr;
+        ifstream* fstr;
 
         /**
          * Creates a blank file segment sending state
@@ -159,7 +159,7 @@ namespace peer_to_peer
     typedef struct file_segment_receivestate : public file_segment_state
     {
         /// The stream that writes chunk data to the file
-        ostream& fstr;
+        ofstream* fstr;
 
         /**
          * Creates a new file segment receiving state
@@ -167,7 +167,7 @@ namespace peer_to_peer
          * @param to_fstr The input stream representing the file to being received
          * @param out_byte_count The location in memory to store the number of bytes written during the last chunk operation
          */
-        file_segment_receivestate(int from_sockfd, ostream& to_fstr, ssize_t* out_byte_count);
+        file_segment_receivestate(int from_sockfd, ofstream* to_fstr, ssize_t* out_byte_count);
 
         /**
          * Attempts to receive bytes through the socket and store them in the chunk buffer.

@@ -6,6 +6,7 @@
 // C++ Standard Library
 #include <istream>
 #include <ostream>
+#include <fstream>
 
 // Unix Specification
 #include <sys/socket.h>
@@ -72,7 +73,7 @@ namespace peer_to_peer
     ///
     bool file_segment_sendstate::try_read_chunk()
     {
-        if(this -> fstr == nullptr || !this -> fstr -> good())
+        if(this -> fstr == nullptr || !this -> fstr -> is_open())
             return false;
 
         this -> fstr -> read(this -> chunk_buffer, MAX_CHUNK_SIZE);
@@ -99,7 +100,7 @@ namespace peer_to_peer
     }
 
     ///
-    file_segment_receivestate::file_segment_receivestate(int from_sockfd, ostream& to_fstr, ssize_t* out_byte_count) :
+    file_segment_receivestate::file_segment_receivestate(int from_sockfd, ofstream* to_fstr, ssize_t* out_byte_count) :
         file_segment_state(from_sockfd, out_byte_count),
         fstr(to_fstr)
     {}
@@ -122,15 +123,15 @@ namespace peer_to_peer
     ///
     bool file_segment_receivestate::try_write_chunk(size_t chunk_size)
     {
-        if(!this -> fstr.good())
+        if(!this -> fstr -> good())
             return false;
 
-        ssize_t original_pos = this -> fstr.tellp();
-        this -> fstr.write(chunk_buffer, chunk_size);
-        bool success = !this -> fstr.fail();
+        ssize_t original_pos = this -> fstr -> tellp();
+        this -> fstr -> write(chunk_buffer, chunk_size);
+        bool success = !this -> fstr -> fail();
 
         if(this -> out_byte_count != nullptr)
-            *(this -> out_byte_count) = success ? ssize_t(this -> fstr.tellp() - original_pos)
+            *(this -> out_byte_count) = success ? ssize_t(this -> fstr -> tellp() - original_pos)
                                                 : ssize_t(-1);
         return success;
     }

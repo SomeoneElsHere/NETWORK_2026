@@ -94,10 +94,17 @@ namespace peer_to_peer
 
             /**
              * Dequeues a message, if there is one
-             * @param out_command The location in memory to store the dequeued message, if one is found; pass nullptr to discard the dequeued message string
+             * @param out_message The location in memory to store the dequeued message, if one is found; pass nullptr to discard the dequeued message string
              * @return true if there was a message to be dequeued; otherwise, false
              */
             bool try_dequeue_message(string* out_message);
+
+            /**
+             * Dequeues a message, if there is one, and attempts to parse it as a command
+             * @param out_command The location in memory to store the command instance, if one is found and parsed; pass nullptr to discard the dequeued message string
+             * @return 1 if a message was dequeued and parsed as a command instance without issue; 0 if there was no message to be dequeued; -1 if a message was to be dequeued but was unable to be parsed as a message
+             */
+            int try_dequeue_command(command_instance* out_command);
     };
 
     /**
@@ -152,4 +159,12 @@ namespace peer_to_peer
      * @return true if the string was decapsulated properly; otherwise, false
      */
     bool decapsulate(string& msg);
+
+    /**
+     * Decapsulates a string surrounded with angled brackets as per protocol.
+     * @param msg A reference to the string to be decapsulated, will replace value with decapsulated string if successful
+     * ("<msg>\n" -> "msg", "<>\n" is accepted, newline is removed if present but is not required)
+     * @return true if the string was decapsulated properly; otherwise, false
+     */
+    bool decapsulate_v2(string& msg);
 }

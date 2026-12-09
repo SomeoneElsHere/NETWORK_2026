@@ -78,9 +78,6 @@ namespace peer_to_peer
 
             /// The number of bytes written/read during the last chunk operation
             ssize_t last_bytes;
-            
-            /// The stream used to write to the destination file
-            ofstream dest_file;
 
             /// A structure representing a GET command to be issued by this segment worker to retrieve a chunk
             command_instance get_command;
@@ -91,7 +88,7 @@ namespace peer_to_peer
 
         public:
             /// The name, segment start and segment end of the file this worker was assigned to acquire
-            const file_segment_info& segment_info;
+            file_segment_info segment_info;
             
             /// The position within the segment this worker is covering
             file_segment_position segment_position;
@@ -106,7 +103,7 @@ namespace peer_to_peer
              * @param peer_ipv4 The assigned peer's IP address
              * @param segment_info Information about the file segment to be obtained
              */
-            FileSegmentWorker(MTFAPeerManager* manager, const int peer_fd, const sockaddr_in& peer_ipv4, const file_segment_info& segment_info);
+            FileSegmentWorker(MTFAPeerManager* manager, const int peer_fd, const sockaddr_in& peer_ipv4, file_segment_info segment_info);
         
             /**
              * Cleans up the resources used by this file segment worker
@@ -136,6 +133,13 @@ namespace peer_to_peer
             void handle_shutdown() override;
 
         private:
+            /**
+             * Attempts to open a file for writing to correspond with a given file segment
+             * @param start_byte The start byte of the segment
+             * @param end_byte The end byte of the segment
+             */
+            bool try_set_fstream(size_t start_byte, size_t end_byte);
+
             /**
              * Attempts to send a GET request to the peer for the next chunk
              * @return The result indicating the success/failure of sending the GET command
@@ -181,6 +185,12 @@ namespace peer_to_peer
              * @return true if the file is fully complete and this assembler is no longer needed; otherwise, false
              */
             bool is_file_finished();
+
+            /**
+             * Checks whether this file downloader is currently downloading and/or assembling the file
+             * @return true if this file downloader is still performing work; otherwise, false
+             */
+            bool is_working();
         
         private:
             /**

@@ -130,31 +130,31 @@ namespace peer_to_peer
              * @param stream The stream to write the tracker file contents to
              * @return true if a tracker file was able to be written to the specified output stream; otherwise, false
              */
-            bool try_write_to_stream(ostream& stream) const;
+            bool try_write_to_stream(ostream& stream);
 
             /**
              * Gets the filename of this tracker file's target file
              * @return The name of the actual file
              */
-            string get_filename() const;
+            string get_filename();
 
             /**
              * Gets the filesize of this tracker file's target file
              * @return The size of the actual file, in bytes
              */
-            size_t get_filesize() const;
+            size_t get_filesize();
 
             /**
              * Gets the description assigned to this tracker file's target file
              * @return A description of the actual file, if one was provided; otherwise, nullopt
              */
-            optional<string> get_description() const;
+            optional<string> get_description();
 
             /**
              * Retrieves the tracker file's stored MD5 hash for the target file
              * @return The actual file's computed MD5 hash
              */
-            string get_md5() const;
+            string get_md5();
 
             /**
              * Retrieves a string that can be used for display purposes
@@ -167,20 +167,20 @@ namespace peer_to_peer
              * @param shared_directory Optional. The directory the tracker file would be located in
              * @return A string-based path that can be used to reference this tracker file when written to/read from disk.
              */
-            string get_tracker_filename(optional<string> shared_directory) const;
+            string get_tracker_filename(optional<string> shared_directory);
 
             /**
              * Retrieves the tracker file's stored peers for the target file
              * @return The peers that may transmit portions of the actual file
              */
-            vector<PeerInfo> get_peers() const;
+            vector<PeerInfo> get_peers();
 
             /**
              * Attempts to retrieve a peer from this tracker file
              * @param peer_identity The tuple containing the IP address and port number of the peer to be removed
              * @return The peer data for the specified ip address and port, if available; otherwise, nullopt
              */
-            optional<PeerInfo> try_get_peer(peer_identity&& peer_identity) const;
+            optional<PeerInfo> try_get_peer(peer_identity&& peer_identity);
 
             /**
              * Attempts to retrieve a peer from this tracker file
@@ -188,7 +188,7 @@ namespace peer_to_peer
              * @param peer_port The port of the peer
              * @return The peer data for the specified ip address and port, if available; otherwise, nullopt
              */
-            optional<PeerInfo> try_get_peer(const string& peer_ipv4, const uint16_t& peer_port) const;
+            optional<PeerInfo> try_get_peer(const string& peer_ipv4, const uint16_t& peer_port);
 
             /**
              * Attempts to add a peer to this tracker file

@@ -22,6 +22,45 @@ using namespace peer_to_peer::peer;
 
 namespace peer_to_peer
 {
+    /** 
+     * Represents the state of a peer's tracker thread, specifically in regards to messages it receives.
+     * NOTE: This struct will self-mutate when its instance methods are called.
+     */
+    struct peer_msg_state
+    {
+        /// The message queue used by this state
+        EncapsulatedMessageQueue msg_queue;
+
+        /// Whether the state is unfinished
+        bool unfinished;
+
+        /// The command representative of the mode the peer was in
+        optional<string> mode;
+
+        /// The current step of this mode
+        int mode_step;
+
+        /// The number of expected steps to be made. May not be used.
+        int mode_stepcount = -1;
+
+        /// An optional tracker file
+        optional<TrackerFile> tf_info;
+
+        /// The last "transmitted" string content
+        string content;
+
+        /// Resets the mode and mode step values
+        void reset() { 
+            this -> mode = nullopt;
+            this -> mode_step = 0;
+            this -> mode_stepcount = -1;
+            this -> tf_info = nullopt;
+        }
+
+        /// Increments the mode step by one
+        void next_step() { this -> mode_step ++; }
+    };
+
     class Peer
     {
         public:
@@ -79,6 +118,13 @@ namespace peer_to_peer
              * Receives messages from a tracker server until its connection closes
              */
             void listen_to_tracker();
+
+            /**
+             * Handles the current set of messages in a message queue
+             * @param state The message handling state
+             * @param terminated Whether the loop should terminate
+             */
+            void handle_messages(peer_msg_state& state, bool& terminated);
 
         public:
             /**

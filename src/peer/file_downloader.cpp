@@ -63,10 +63,18 @@ namespace peer_to_peer
     }
 
     ///
-    FileSegmentWorker::FileSegmentWorker(MTFAPeerManager* manager, const int peer_fd, const sockaddr_in& peer_ipv4, const file_segment_info& segment_info) :
+    string get_segment_filename(file_segment_info&& segment_info, const string& shared_directory)
+    {
+        return segment_info.get_shared_path(shared_directory) +
+                "_" + to_string(segment_info.start_byte) +
+                "_" + to_string(segment_info.end_byte) + ".segment";
+    }
+
+    ///
+    FileSegmentWorker::FileSegmentWorker(MTFAPeerManager* manager, const int peer_fd, const sockaddr_in& peer_ipv4, file_segment_info segment_info) :
         PeerWorker(manager, peer_fd, peer_ipv4, PeerWorker::DEFAULT_WORK_RATE, true, 0),
         segment_filename(get_segment_filename(segment_info, manager -> owner -> shared_directory)),
-        segment_state(peer_fd, this -> dest_file, &this -> last_bytes),
+        segment_state(peer_fd, nullptr, &this -> last_bytes),
         current_byte(0),
         get_command(command_instance{COMMAND_GET, vector<string>{
             segment_info.filename,
@@ -75,20 +83,20 @@ namespace peer_to_peer
         }}),
         file_lock(),
         segment_info(segment_info),
-        segment_position(segment_info, this -> current_byte)
+        segment_position(this -> segment_info, this -> current_byte)
     {
-        this -> dest_file = ofstream(this -> segment_filename);
+        this -> try_set_fstream(0, this -> segment_position.get_chunk_end());
     }
 
     ///
     FileSegmentWorker::~FileSegmentWorker()
     {
-        if(this -> dest_file.is_open())
-            this -> dest_file.close();
+        if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+            this -> segment_state.fstr -> close();
     }
 
     ///
-    bool FileSegmentWorker::is_open() { _debug_print("Testing for file stream opening..."); return this -> dest_file.is_open(); }
+    bool FileSegmentWorker::is_open() { _debug_print("Testing for file stream opening..."); return this -> segment_state.fstr -> is_open(); }
 
     ///
     bool FileSegmentWorker::init_worker()
@@ -97,7 +105,7 @@ namespace peer_to_peer
         {
             return false;
         }
-        this -> dest_file.seekp(this -> segment_info.start_byte);
+        //this -> dest_file.seekp(this -> segment_info.start_byte);
 
         // Send the first chunk request
         _debug_print("Sending first chunk request to peer " + this -> peer_id.as_string() + "...");
@@ -132,20 +140,51 @@ namespace peer_to_peer
             return false;
         }
 
+        if(!this -> try_set_fstream(this -> segment_position.current_byte, this -> segment_position.get_chunk_end()))
+        {
+            this -> shutdown_reason = worker_shutdown_reason::SELF_FINISHED_BAD;
+            return false;
+        }
+
         return this -> try_request_next_chunk();
     }
 
     ///
     void FileSegmentWorker::handle_shutdown()
     {
+        if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+            this -> segment_state.fstr -> close();
+
+        if(exists(this -> segment_filename))
+        {
+            if(this -> segment_position.current_byte > 0)
+            {
+                // Salvage what remains of the segment
+                this -> segment_info.end_byte = this -> segment_position.get_chunk_end();
+                rename(
+                    this -> segment_filename,
+                    get_segment_filename(
+                        this -> segment_info,
+                        this -> get_manager() -> owner -> shared_directory
+                    )
+                );
+            }
+            else
+            {
+                // Nothing to save
+                remove(this -> segment_filename);
+            }
+        }
+
         if(this -> shutdown_reason != worker_shutdown_reason::SELF_FINISHED_GOOD)
         {
-            if(this -> dest_file.is_open())
-                this -> dest_file.close();
+            if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+            this -> segment_state.fstr -> close();
 
             // Delete segment since it is not completed
-            if(exists(this -> segment_filename))
+            if(exists(this -> segment_filename)) {
                 remove(this -> segment_filename);
+            }
 
             _debug_print(
                 "Failed to download segment " + 
@@ -171,6 +210,28 @@ namespace peer_to_peer
                 " from peer " + this -> peer_id.as_string() + "."
             );
         }
+    }
+
+    ///
+    bool FileSegmentWorker::try_set_fstream(size_t start_byte, size_t end_byte)
+    {
+        string fname = get_segment_filename(file_segment_info{
+            this -> segment_info.filename,
+            start_byte,
+            end_byte
+        }, this -> get_manager() -> owner->shared_directory);
+
+        ofstream new_fstr(fname);
+        if(!new_fstr.is_open())
+        {
+            // Oh no
+            return false;
+        }
+
+        if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+            this -> segment_state.fstr -> close();
+        this -> segment_state.fstr = &new_fstr;
+        return true;
     }
 
     ///
@@ -204,6 +265,9 @@ namespace peer_to_peer
     ///
     MTFileDownloader::~MTFileDownloader()
     {
+        if(this -> peer_manager != nullptr)
+            delete this -> peer_manager;
+
         wait_and_dispose_thread(this -> assembly_thread);
     }
 
@@ -311,13 +375,14 @@ namespace peer_to_peer
         if(!covered_any_ground)
         {
             delete this -> peer_manager;
+            this -> peer_manager = nullptr;
             return false;
         }
 
         // -- End peer selection algorithm --
 
-        this -> assembly_thread = new thread(&MTFileDownloader::assemble_file, this);
-        this -> assembly_thread -> detach();
+        //this -> assembly_thread = new thread(&MTFileDownloader::assemble_file, this);
+        //this -> assembly_thread -> detach();
 
         return true;
     }
@@ -325,10 +390,11 @@ namespace peer_to_peer
     ///
     void MTFileDownloader::assemble_file()
     {
-        vector<tuple<size_t, size_t>> segments_found;
+        vector<pair<size_t, size_t>> segments_found;
 
         while(this -> peer_manager -> get_worker_count() > 0)
         {
+            this_thread::sleep_for(1ms);
             segments_found.clear();
 
             // https://www.geeksforgeeks.org/cpp/cpp-program-to-get-the-list-of-files-in-a-directory/
@@ -374,12 +440,16 @@ namespace peer_to_peer
                 if(filename_str.substr(0, i) != this -> file_info.get_filename())
                     continue;
                 
-                segments_found.push_back(tuple<size_t, size_t>(start_byte.value(), end_byte.value()));
+                segments_found.push_back(pair<size_t, size_t>(start_byte.value(), end_byte.value()));
 
             next_file: ;
             }
 
             // TODO: Combine segments
+            for(pair<size_t, size_t> segment_range : segments_found)
+            {
+                _debug_print("Found segment: " + to_string(segment_range.first) + "-" + to_string(segment_range.second));
+            }
         }
 
         delete this -> peer_manager;
@@ -400,5 +470,16 @@ namespace peer_to_peer
             return false;
 
         return this -> file_info.get_md5() == downloaded_hash;
+    }
+
+    ///
+    bool MTFileDownloader::is_working()
+    {
+        if(this -> peer_manager != nullptr)
+        {
+            return this -> peer_manager -> get_worker_count() > 0;
+        }
+
+        return false;
     }
 }

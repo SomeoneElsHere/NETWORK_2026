@@ -60,20 +60,21 @@ namespace peer_to_peer
         for(size_t i = 0; i < string_length; i ++)
         {
             char c = current_char[i];
+            
             if(encapsulated)
             {
+                this -> msg_receiver.put(c);
                 if(c == CH_COMMAND_CLOSE)
                 {
                     this -> encapsulated = false;
                     this -> msg_queue.push_back(this -> msg_receiver.str());
                     this -> msg_receiver.str(string());
                 }
-                else
-                    this -> msg_receiver.put(c);
             }
             else if(c == CH_COMMAND_OPEN)
             {
                 this -> encapsulated = true;
+                this -> msg_receiver.put(c);
             }
         }
 
@@ -92,9 +93,29 @@ namespace peer_to_peer
         this -> queue_lock.unlock();
 
         if(out_message != nullptr)
-            *out_message = msg;
+        {
+            if(decapsulate_v2(msg))
+                *out_message = msg;
+        }
 
         return true;
+    }
+
+    ///
+    int EncapsulatedMessageQueue::try_dequeue_command(command_instance* out_command)
+    {
+        if(this -> msg_queue.empty())
+            return 0;
+
+        this -> queue_lock.lock();
+        string msg = this -> msg_queue.front();
+        this -> msg_queue.erase(this -> msg_queue.begin());
+        this -> queue_lock.unlock();
+
+        if(!try_get_command(msg.c_str(), msg.length(), out_command))
+            return -1;
+
+        return 1;
     }
 
     ///
@@ -240,6 +261,27 @@ namespace peer_to_peer
       if(msg.empty()) return false;
       if(msg.back() != '\n') return false;
       msg.pop_back();
+
+      // '>'
+      if(msg.empty()) return false;
+      if(msg.back() != CH_COMMAND_CLOSE) return false;
+      msg.pop_back();
+
+      // success
+      return true;
+    }
+
+    /// 
+    bool decapsulate_v2(string& msg) {
+      // '<'
+      if(msg.empty()) return false;
+      if(msg.front() != CH_COMMAND_OPEN) return false;
+      msg.erase(0, 1);
+
+      // '\n'
+      if(msg.empty()) return false;
+      if(msg.back() == '\n')
+        msg.pop_back();
 
       // '>'
       if(msg.empty()) return false;
