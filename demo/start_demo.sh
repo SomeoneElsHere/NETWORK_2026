@@ -64,9 +64,12 @@ for n in $(seq 1 "$PEER_COUNT"); do
         busy="$busy $port"
     fi
 done
+if [ "$START_LOCAL_TRACKER" = "1" ] && ss -tln 2>/dev/null | grep -q ":$TRACKER_PORT "; then
+    busy="$busy $TRACKER_PORT(tracker)"
+fi
 if [ -n "$busy" ]; then
-    echo "These peer ports are already in use:$busy"
-    echo "Stop the processes holding them (e.g. 'pkill -x peer') and run this script again."
+    echo "These ports are already in use:$busy"
+    echo "Stop the processes holding them (e.g. 'pkill -x peer; pkill -x tracker') and run this script again."
     exit 1
 fi
 
