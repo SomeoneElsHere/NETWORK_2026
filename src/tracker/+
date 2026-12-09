@@ -1,0 +1,32 @@
+  struct addrinfo* addrList = make_connection_list(port); 
+
+  // while going through the list
+  for(struct addrinfo* addr = addrList; addr; addr = addrList->ai_next) {
+    // try the socket
+    int sockfd = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
+    if(sockfd < 0) continue;
+
+    // get around the "bind address already in use"
+    int optval = 1;
+    setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+    setsockopt(sockfd, SOL_SOCKET, SO_REUSEPORT, &optval, sizeof(optval));
+
+    // try the bind
+    int bind_status = bind(sockfd, addr->ai_addr, addr->ai_addrlen);
+    if (bind_status >= 0) { // success, save and stop going through the list
+      tracker_info.sockfd = sockfd;
+      tracker_info.addr = addr;
+      break; 
+    }
+    close(sockfd); // failure, clean the socket and continue
+  }
+
+  // can now start listening
+  err_status = listen(tracker_info.sockfd, LISTEN_BACKLOG) < 0;
+  if(err_status) {
+    fprintf(stderr, "ERROR - listen -> %s:%d\n", __FILE__, __LINE__);
+    return;
+  }
+
+  // success, record what time server started at.
+  start_time = time(NULL);

@@ -2,14 +2,14 @@
 
 # -- Command formatting --
 # ------------------------
-COMPILE := g++ \
+COMPILE := g++ -g \
 			$(COMMON_FLAGS) \
 			$(COMMON_DEBUG_FLAGS) \
 			$(COMPILE_FLAGS) \
 			$(COMPILE_DEBUG_FLAGS) \
 			-c
 			
-LINK := g++ \
+LINK := g++ -g \
 			$(COMMON_FLAGS) \
 			$(COMMON_DEBUG_FLAGS) \
 			-o
@@ -107,5 +107,5 @@ $(DIR_BUILD_PROGRAM):
 # ------------------
 .PHONY: clean
 clean:
-	rm -f $(EXECUTABLE) $(REQ_COPY)
+	rm -rf $(EXECUTABLE) $(REQ_COPY)
 	rm -rdf $(DIR_BUILD_PROGRAM)

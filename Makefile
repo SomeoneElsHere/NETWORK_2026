@@ -15,7 +15,7 @@ default: copy_tracker_demo copy_peer_demo
 .PHONY: copy_tracker_demo
 copy_tracker_demo: $(TRACKER)
 	cp $(TRACKER) -t .
-	cp $(wildcard $(DIR_COPY)/tracker/*) -t .
+	cp -r $(wildcard $(DIR_COPY)/tracker/*) -t .
 
 .PHONY: copy_peer_demo
 copy_peer_demo: $(PEER)
@@ -23,17 +23,17 @@ copy_peer_demo: $(PEER)
 	mkdir -p peer2
 	mkdir -p peer3
 
-	cp $(PEER) -t ./peer1
-	cp $(wildcard $(DIR_COPY)/peer/*) -t ./peer1
-	cp ./peer1/* -t ./peer2
-	cp ./peer1/* -t ./peer3
+	cp -r $(PEER) -t ./peer1
+	cp -r $(wildcard $(DIR_COPY)/peer/*) -t ./peer1
+	cp -r ./peer1/* -t ./peer2
+	cp -r ./peer1/* -t ./peer3
 
 # -- Default clean target --
 # --------------------------
 .PHONY: clean
 clean: clean_all
 	rm -f ./tracker
-	rm -f $(patsubst $(DIR_COPY)/tracker/%,./%,$(wildcard $(DIR_COPY)/tracker/*))
+	rm -rf $(patsubst $(DIR_COPY)/tracker/%,./%,$(wildcard $(DIR_COPY)/tracker/*))
 
 	rm -rf ./peer1
 	rm -rf ./peer2
