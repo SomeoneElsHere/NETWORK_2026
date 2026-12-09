@@ -4,7 +4,7 @@
 
 #include "includes.hpp"
 
-const string download_folder = "./data";
+const string download_folder = "./";
 
 enum CREATE {
   SUCCESS,  // successfully made the file

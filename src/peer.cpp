@@ -82,7 +82,7 @@ int main() {
     if(rep == "<createtracker succ>\n") { // I am hardcoding these atp
       FILE* fp = fopen(args[1].c_str(), "r");
       if(!fp) {
-        fprintf(stderr, "ERROR -> fopen(\"./hello_world.txt\", \"r\")\n");
+        fprintf(stderr, "ERROR -> fopen()\n");
         continue;
       }
       // init peer 

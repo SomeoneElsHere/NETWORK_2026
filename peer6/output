@@ -1,0 +1,30 @@
+# peer6 starting
+Peer6: REQ LIST
+<REP LIST 2>
+<0 music.mp4 13 22c3683b094136c3398391ae71b20f04>
+<1 movie.avi 14 910c8bc73110b0cd1bc5d2bcae782511>
+<REP LIST END>
+Peer6: GET music.mp4.track
+Download started
+Download finished
+<REP GET BEGIN>
+Filename: music.mp4
+Filesize: 13
+Description: template
+MD5: 22c3683b094136c3398391ae71b20f04
+10.176.202.58:10102:0:13:1796857108
+<REP GET END 22c3683b094136c3398391ae71b20f04>
+Peer6: GET movie.avi.track
+Download started
+Download finished
+<REP GET BEGIN>
+Filename: movie.avi
+Filesize: 14
+Description: template
+MD5: 910c8bc73110b0cd1bc5d2bcae782511
+10.176.202.58:10103:0:14:1796857109
+<REP GET END 910c8bc73110b0cd1bc5d2bcae782511>
+Peer6: updatetracker movie.avi.track 0 14 10.176.202.58 10106
+<updatetracker movie.avi.track succ>
+Peer6: updatetracker music.mp4.track 0 13 10.176.202.58 10106
+<updatetracker music.mp4.track succ>

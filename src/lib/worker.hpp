@@ -1,7 +1,7 @@
 #ifndef WORKER_CPP
 #define WORKER_CPP
 
-#define ALT_TRACKER_FILE
+//#define ALT_TRACKER_FILE
 
 #include "includes.hpp"
 #include "../util/protocol/tracker_files.hpp"
@@ -241,7 +241,7 @@ bool proc_update(vector<string>& cmd, int sockfd, pthread_mutex_t& worker_lock){
   CREATE create_status = CREATE::FAILURE;
   pthread_mutex_lock(&worker_lock);
   string contents = get_tracker_file(name);
-  if((!contents.empty()) && delete_peer(contents, addr, port)) {
+  if((!contents.empty()) /*&& delete_peer(contents, addr, port)*/) {
     contents += (addr+ ":") + (port + ":") + (start + ":") + (end + ":") + to_string(time(NULL)) + '\n';
     create_status = create_file(name, contents, true);
   } 

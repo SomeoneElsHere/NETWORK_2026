@@ -23,11 +23,12 @@ LIBS = -lmd #TODO: check this with TA/professor, look at lib/util.hpp for more i
 
 # Ensure all executables are built when running "make"
 all: $(EXE_NAMES)
-	mkdir peer1
-	mkdir peer2
-	mkdir peer3
+	mkdir peer1 || true
+	mkdir peer2 || true
+	mkdir peer3 || true
 	cp $(BUILD_DIR)/peer peer1/peer
-	echo "hello, world" > peer1/hello_world.txt
+	echo "hello, world" > peer1/music.mp4
+	echo "hello, world!" > peer2/movie.avi
 	cp $(BUILD_DIR)/peer peer2/peer
 	cp $(BUILD_DIR)/peer peer3/peer
 	cp $(BUILD_DIR)/tracker ./tracker
