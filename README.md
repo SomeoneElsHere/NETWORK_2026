@@ -100,7 +100,8 @@ advance.
 ./demo/start_demo.sh run
 ```
 
-Makes sure the tracker is running on the tracker computer, then starts Peers 1-2 at t=0 (`createtracker`),
+Makes sure the tracker is running on the tracker computer, prints "Press any key to start" (so you can show
+the tracker's empty folder and start its program first), and with the key press starts Peers 1-2 at t=0 (`createtracker`),
 shows the two `.track` files the tracker created, starts Peers 3-8 at t=30 s and Peers 9-13 at t=90 s
 (`REQ LIST`, then `GET` for both files), terminates Peers 1-2, and finally lists Peer 13's shared folder
 and compares the MD5 of its downloaded files with the originals. Ctrl-C stops the peers.

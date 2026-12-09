@@ -18,6 +18,8 @@
 #     - makes sure the tracker is running on the tracker computer: starts it over
 #       SSH when TRACKER_SSH is set and nothing is listening yet; otherwise waits
 #       until you start it there
+#     - waits for a key press ("press any key to start"), so the tracker and the
+#       windows can be shown first; the timeline starts with the key press
 #     - t=0:00  Peers 1-2 start (createtracker); shows the two .track files the
 #              tracker created on disk (when TRACKER_SSH is set)
 #     - t=0:30  Peers 3-8 start  (REQ LIST, then GET for both files)
@@ -223,7 +225,7 @@ stage_prepare() {
     fi
 
     touch "$PEER_ROOT/.prepared"
-    log "stage 1 done. During the demo: start the tracker on the tracker computer, then run  ./start_demo.sh run"
+    log "stage 1 done. During the demo: start the tracker on the tracker computer, then run  ./start_demo.sh run  and press a key to start"
 }
 
 # ---------------------------------------------------- stage 2: the demonstration --
@@ -260,6 +262,16 @@ show_tracker_files() {   # the .track files the tracker created on disk
     on_tracker "cd '$TRACKER_DIR/shared' && for f in *.track; do echo \"    --- \$f\"; sed 's/^/    /' \"\$f\"; done" 2>/dev/null
 }
 
+wait_for_start() {   # hold the timeline until a key is pressed, so the tracker and the windows can be arranged first
+    if [ ! -t 0 ]; then
+        log "no terminal on standard input: starting immediately"
+        return 0
+    fi
+    echo "    Tracker reachable on the tracker computer, peer folders ready."
+    printf '    Press any key to start the demonstration (Peers 1-2 start at t=0)... '
+    if read -r -s -n 1 2>/dev/null; then echo; else echo; fi   # a closed/EOF input starts as well
+}
+
 stage_run() {
     if [ ! -f "$PEER_ROOT/.prepared" ]; then
         log "no prepared peer folders found; running stage 1 first"
@@ -272,6 +284,7 @@ stage_run() {
     log "stage 2 (the demonstration): tracker on $TRACKER_IP:$TRACKER_PORT, peers on this computer ($PEER_IP)"
     check_tracker_ssh
     ensure_tracker
+    wait_for_start
 
     SECONDS=0
     start_live_view
