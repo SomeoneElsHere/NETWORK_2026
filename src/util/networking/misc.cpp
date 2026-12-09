@@ -88,7 +88,9 @@ namespace peer_to_peer
 
     ///
     ssize_t send_string(int sockfd, const string& msg) {
-        return send(sockfd, msg.c_str(), msg.length(), 0);
+        // MSG_NOSIGNAL: a closed peer connection must yield an EPIPE error
+        // return value instead of killing this process with SIGPIPE
+        return send(sockfd, msg.c_str(), msg.length(), MSG_NOSIGNAL);
     }
 
     ///

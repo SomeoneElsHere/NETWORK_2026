@@ -67,14 +67,30 @@ namespace peer_to_peer
     ///
     bool TrackerWorker::handle_received_message(const char* message_buffer, size_t message_len)
     {
-        _debug_print("Received message: " + string(message_buffer));
-            
-        if(message_buffer[0] == CH_COMMAND_OPEN)
+        // TCP is a byte stream: several protocol lines may arrive coalesced in one
+        // segment, and one line may be split across several segments. Accumulate
+        // bytes and process each complete line once its newline arrives.
+        this -> pending_data += string(message_buffer, message_len);
+
+        size_t line_end;
+        while((line_end = this -> pending_data.find('\n')) != string::npos)
         {
-            _debug_print("Received message may be in command format.");
+            string line = this -> pending_data.substr(0, line_end + 1);
+            this -> pending_data.erase(0, line_end + 1);
+
+            _debug_print("Received message: " + line);
+
+            if(line[0] != CH_COMMAND_OPEN)
+            {
+                // Received data is not a command
+                send_string(this -> get_peer_socket_fd(), "Not a command.");
+                _debug_print("Received message was not in command format.");
+                continue;
+            }
+
             string command_str;
             // Received data is a command
-            if(try_get_command_str(message_buffer, message_len, &command_str))
+            if(try_get_command_str(line.c_str(), line.length(), &command_str))
             {
                 // Command was formatted properly
                 _debug_print("Command string: '" + command_str + "'.");
@@ -91,12 +107,6 @@ namespace peer_to_peer
                 send_string(this -> get_peer_socket_fd(), "Improper format");
                 _debug_print("Received message was improperly formatted as command.");
             }
-        }
-        else 
-        {
-            // Received data is part of a file
-            send_string(this -> get_peer_socket_fd(), "Not a command.");
-            _debug_print("Received message was not in command format.");
         }
 
         return true;

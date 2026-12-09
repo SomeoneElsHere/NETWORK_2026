@@ -24,6 +24,15 @@ using namespace std;
 
 namespace peer_to_peer
 {
+    /// Logs errors from the peer sharing server's listening thread
+    static void on_share_listen_error(int error_code, bool fatal)
+    {
+        if(fatal)
+            cerr << "The peer sharing server stopped listening. Error code: " << error_code << endl;
+        else
+            _debug_print("A peer connection attempt failed. Error code: " + to_string(error_code));
+    }
+
     ///
     Peer::Peer()
     {
@@ -59,8 +68,31 @@ namespace peer_to_peer
         this -> actively_listening = false;
         this -> collecting_rep_get = false;
         this -> update_thread = nullptr;
+        this -> peer_prefix = this -> client_config.peer_id.empty() ? ""
+                              : "Peer" + this -> client_config.peer_id + " ";
         this -> killswitch.store(false);
         this -> update_killswitch.store(false);
+    }
+
+    ///
+    bool Peer::demo_mode() const { return !this -> client_config.peer_id.empty(); }
+
+    ///
+    string Peer::id_prefix() const { return this -> peer_prefix; }
+
+    ///
+    string Peer::peer_id() const { return this -> client_config.peer_id; }
+
+    ///
+    void Peer::announce_prefix(const string& filename, unsigned long long end_byte)
+    {
+        // Only peers that serve files can announce their partial shares
+        if(!this -> server_config.has_value() || this -> own_ip.empty())
+            return;
+
+        this -> send_to_tracker_locked(
+            "<updatetracker " + filename + " 0 " + to_string(end_byte)
+            + " " + this -> own_ip + " " + to_string(this -> server_config -> port) + ">\n");
     }
 
     ///
@@ -149,7 +181,7 @@ namespace peer_to_peer
         }
 
         // Every other tracker reply is simply displayed on the screen
-        cout << line << endl;
+        cout << this -> peer_prefix << line << endl;
     }
 
     ///
@@ -173,10 +205,25 @@ namespace peer_to_peer
         }
 
         const string filename = tracker_file.get_filename();
-
-        // The tracker file is saved into the local cache
         string shared_dir = this -> server_config.has_value() ? this -> server_config -> shared_directory
                                                               : ".";
+
+        // If the file is already fully present, there is nothing to download;
+        // just keep the tracker server up to date
+        {
+            std::error_code ec;
+            string existing_path = shared_dir + "/" + filename;
+            if(filesystem::exists(existing_path, ec)
+                && filesystem::file_size(existing_path, ec) == tracker_file.get_filesize())
+            {
+                std::error_code ec2;
+                filesystem::remove(existing_path + TrackerFile::FILE_EXTENSION, ec2);
+                this -> announce_prefix(filename, tracker_file.get_filesize());
+                return;
+            }
+        }
+
+        // The tracker file is saved into the local cache
         {
             filesystem::create_directories(shared_dir);
             ofstream cache(shared_dir + "/" + filename + TrackerFile::FILE_EXTENSION, ios::trunc);
@@ -194,9 +241,15 @@ namespace peer_to_peer
 
         // The download of the file starts automatically once the tracker file
         // has been received successfully, as the specification requires
-        cout << "Tracker file for \"" + filename + "\" received (" + to_string(tracker_file.get_peers().size()) + " peer(s) listed). Downloading..." << endl;
+        cout << this -> peer_prefix + "Tracker file for \"" + filename + "\" received (" + to_string(tracker_file.get_peers().size()) + " peer(s) listed). Downloading..." << endl;
 
-        MTFileAssembler assembler(shared_dir, tracker_file, cout);
+        // After every newly committed segment, the tracker server is told which
+        // part of the file this peer now has, so other peers can download it
+        auto prefix_update = [this, filename](unsigned long long mark){ this -> announce_prefix(filename, mark); };
+
+        MTFileAssembler assembler(shared_dir, tracker_file, cout,
+                                  this -> peer_prefix, this -> client_config.chunk_delay_ms,
+                                  prefix_update);
         bool complete = assembler.try_assemble();
 
         {
@@ -206,31 +259,23 @@ namespace peer_to_peer
 
         if(!complete)
         {
-            cout << "Download of \"" + filename + "\" incomplete; the cached tracker file is kept so it can resume later." << endl;
+            cout << this -> peer_prefix + "Download of \"" + filename + "\" incomplete; the cached tracker file is kept so it can resume later." << endl;
             return;
         }
 
-        cout << "File " + filename + " download complete" << endl;
+        cout << this -> peer_prefix + "File " + filename + " download complete" << endl;
 
         // Integrity check of the downloaded file against the tracker file's MD5
         string file_path = shared_dir + "/" + filename;
         optional<string> file_md5 = md5_of_file(file_path);
         if(file_md5.has_value() && file_md5.value() == tracker_file.get_md5())
-            cout << "MD5 checksum of \"" + filename + "\" verified." << endl;
+            cout << this -> peer_prefix + "MD5 checksum of \"" + filename + "\" verified." << endl;
         else
-            cout << "WARNING: MD5 checksum of \"" + filename + "\" does not match the tracker file!" << endl;
+            cout << this -> peer_prefix + "WARNING: MD5 checksum of \"" + filename + "\" does not match the tracker file!" << endl;
 
         // The completed file's tracker file is removed from the local cache, per the specification
         std::error_code ec;
         filesystem::remove(file_path + TrackerFile::FILE_EXTENSION, ec);
-
-        // Announce the completed (full) share to the tracker server
-        if(this -> server_config.has_value() && !this -> own_ip.empty())
-        {
-            this -> send_to_tracker_locked(
-                "<updatetracker " + filename + " 0 " + to_string(tracker_file.get_filesize())
-                + " " + this -> own_ip + " " + to_string(this -> server_config -> port) + ">\n");
-        }
     }
 
     ///
@@ -318,8 +363,8 @@ namespace peer_to_peer
         // The shared directory must exist
         filesystem::create_directories(this -> server_config -> shared_directory);
 
-        this -> share_manager = new PeerShareManager(this -> server_config -> shared_directory);
-        if(!this -> share_manager -> try_listen_for_peers(this -> server_config -> port, nullptr))
+        this -> share_manager = new PeerShareManager(this -> server_config -> shared_directory, this -> demo_mode());
+        if(!this -> share_manager -> try_listen_for_peers(this -> server_config -> port, &on_share_listen_error))
         {
             delete this -> share_manager;
             this -> share_manager = nullptr;

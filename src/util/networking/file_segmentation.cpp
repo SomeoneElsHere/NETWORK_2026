@@ -86,7 +86,9 @@ namespace peer_to_peer
         if(this -> sockfd == -1)
             return false;
 
-        ssize_t sent_bytes = send(this -> sockfd, chunk_buffer, chunk_size, 0);
+        // MSG_NOSIGNAL: a closed peer connection must yield an EPIPE error
+        // return value instead of killing this process with SIGPIPE
+        ssize_t sent_bytes = send(this -> sockfd, chunk_buffer, chunk_size, MSG_NOSIGNAL);
         if(fails_with_errno(sent_bytes == -1, error_code))
             return false;
 

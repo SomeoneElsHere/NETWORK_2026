@@ -67,6 +67,9 @@ namespace peer_to_peer
             /// The accumulated tracker file content of an in-progress "REP GET" reply
             string rep_get_content;
 
+            /// The display prefix of this peer's identity ("PeerN ", or empty when no peer ID is configured)
+            string peer_prefix;
+
             /// Filenames whose assembly is currently running (guards against duplicate downloads)
             set<string> active_downloads;
 
@@ -198,6 +201,33 @@ namespace peer_to_peer
              * clientThreadConfig file; 15 minutes by default)
              */
             void start_update_timer();
+
+            /**
+             * Determines whether this peer displays its output in demonstration format
+             * (when a peer ID is configured)
+             * @return true if demonstration output formatting is active; otherwise, false
+             */
+            bool demo_mode() const;
+
+            /**
+             * Retrieves this peer's display prefix
+             * @return "PeerN " if a peer ID is configured; otherwise, an empty string
+             */
+            string id_prefix() const;
+
+            /**
+             * Retrieves this peer's bare identifier (e.g. "1")
+             * @return The configured peer ID, or an empty string if none is configured
+             */
+            string peer_id() const;
+
+            /**
+             * Announces this peer's contiguous prefix of a shared file to the
+             * tracker server via updatetracker (used while downloads are in progress)
+             * @param filename The name of the file being announced
+             * @param end_byte The exclusive end byte of the contiguous prefix held
+             */
+            void announce_prefix(const string& filename, unsigned long long end_byte);
 
             /**
              * Closes the connection with the tracker server (if one was established)

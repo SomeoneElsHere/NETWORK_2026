@@ -31,12 +31,16 @@ namespace peer_to_peer
             /// A reference to the directory this peer shares files from
             const string& shared_directory;
 
+            /// Whether per-request activity logs are suppressed (demonstration mode)
+            bool quiet_activity;
+
         public:
             /**
              * Creates a new peer share manager
              * @param shared_directory The directory this peer shares files from
+             * @param quiet_activity Whether per-request activity logs are suppressed (demonstration mode)
              */
-            PeerShareManager(const string& shared_directory);
+            PeerShareManager(const string& shared_directory, bool quiet_activity = false);
 
         protected:
             /**
@@ -59,8 +63,14 @@ namespace peer_to_peer
             /// A reference to the directory this peer shares files from
             const string& shared_directory;
 
+            /// Whether per-request activity logs are suppressed (demonstration mode)
+            bool quiet_activity;
+
             /// An identifier string for the peer this worker is assigned to
             string peer_str;
+
+            /// Leftover bytes of an incomplete protocol line that arrived split across TCP segments
+            string pending_data;
 
         public:
             /**

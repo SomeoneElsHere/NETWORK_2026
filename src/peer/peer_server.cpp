@@ -20,9 +20,10 @@ using PeerShareWorker = peer_to_peer::PeerShareManager::PeerShareWorker;
 namespace peer_to_peer
 {
     ///
-    PeerShareManager::PeerShareManager(const string& shared_directory) :
+    PeerShareManager::PeerShareManager(const string& shared_directory, bool quiet_activity) :
         PeerManager(),
-        shared_directory(shared_directory)
+        shared_directory(shared_directory),
+        quiet_activity(quiet_activity)
     {}
 
     ///
@@ -45,7 +46,8 @@ namespace peer_to_peer
             PeerWorker::DEFAULT_WORK_RATE,
             close_fd_on_completion
         ),
-        shared_directory(manager -> shared_directory)
+        shared_directory(manager -> shared_directory),
+        quiet_activity(manager -> quiet_activity)
     {
         // The work thread is started only now that this worker is fully constructed
         this -> start_work();
@@ -63,26 +65,32 @@ namespace peer_to_peer
     ///
     bool PeerShareWorker::handle_received_message(const char* message_buffer, size_t message_len)
     {
-        string command_str;
-        if(!try_get_command_str(message_buffer, message_len, &command_str))
+        // TCP is a byte stream: chunk requests may arrive coalesced in one segment,
+        // or split across several. Accumulate bytes and process each complete line.
+        this -> pending_data += string(message_buffer, message_len);
+
+        size_t line_end;
+        while((line_end = this -> pending_data.find('\n')) != string::npos)
         {
-            send_string(this -> get_peer_socket_fd(), encapsulate("GET " + COMMAND_RESULT_FAIL));
-            _debug_print("Peer-to-peer message was not in command format.");
-            return true;
+            string line = this -> pending_data.substr(0, line_end + 1);
+            this -> pending_data.erase(0, line_end + 1);
+
+            string command_str;
+            size_t args_ind = 0;
+            vector<string> args;
+            if(!try_get_command_str(line.c_str(), line.length(), &command_str)
+                || !command_compare(command_str, "GET", &args_ind)
+                || !str_to_args(command_str.substr(args_ind), args)
+                || args.size() != 3)
+            {
+                send_string(this -> get_peer_socket_fd(), encapsulate("GET " + COMMAND_RESULT_FAIL));
+                _debug_print("Peer-to-peer message was not a well-formed GET command.");
+                continue;
+            }
+
+            this -> handle_get_chunk(args);
         }
 
-        size_t args_ind = 0;
-        vector<string> args;
-        if(!command_compare(command_str, "GET", &args_ind)
-            || !str_to_args(command_str.substr(args_ind), args)
-            || args.size() != 3)
-        {
-            send_string(this -> get_peer_socket_fd(), encapsulate("GET " + COMMAND_RESULT_FAIL));
-            _debug_print("Peer-to-peer command was not a well-formed GET.");
-            return true;
-        }
-
-        this -> handle_get_chunk(args);
         return true; // the connection stays open for the peer's remaining chunk requests
     }
 
@@ -105,7 +113,8 @@ namespace peer_to_peer
         if(end_byte <= start_byte || end_byte - start_byte > MAX_CHUNK_SIZE)
         {
             send_string(this -> get_peer_socket_fd(), "<GET invalid>\n");
-            cout << "Peer " + this -> get_peer_str() + " requested an invalid chunk of \"" + args[0] + "\" (" + start_str + "-" + end_str + ")." << endl;
+            if(!this -> quiet_activity)
+                cout << "Peer " + this -> get_peer_str() + " requested an invalid chunk of \"" + args[0] + "\" (" + start_str + "-" + end_str + ")." << endl;
             return;
         }
 
@@ -114,7 +123,8 @@ namespace peer_to_peer
         if(!file.is_open())
         {
             send_string(this -> get_peer_socket_fd(), encapsulate("GET " + COMMAND_RESULT_FAIL));
-            cout << "Peer " + this -> get_peer_str() + " requested \"" + args[0] + "\", which this peer does not share." << endl;
+            if(!this -> quiet_activity)
+                cout << "Peer " + this -> get_peer_str() + " requested \"" + args[0] + "\", which this peer does not share." << endl;
             return;
         }
 
@@ -141,7 +151,11 @@ namespace peer_to_peer
         file.close();
 
         if(sent)
-            cout << "Peer " + this -> get_peer_str() + " requested bytes " + start_str + "-" + to_string(start_byte + chunk_size) + " of \"" + args[0] + "\"." << endl;
+        {
+            // Per-request activity is suppressed in demonstration mode to keep the screen clean
+            if(!this -> quiet_activity)
+                cout << "Peer " + this -> get_peer_str() + " requested bytes " + start_str + "-" + to_string(start_byte + chunk_size) + " of \"" + args[0] + "\"." << endl;
+        }
         else
             cout << "A chunk of \"" + args[0] + "\" could not be sent to peer " + this -> get_peer_str() + ". Error code: " + to_string(error_code) << endl;
     }

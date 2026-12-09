@@ -17,6 +17,8 @@ namespace peer_to_peer::peer
         }
         int intPort, intUpdateInterval;
         in_addr_t convertedAddr;
+        string peerId;             // optional fourth line
+        int chunkDelayMs = 0;      // optional fifth line
         try
         {
             string strPort, strAddr, strUpdateInterval;
@@ -34,6 +36,19 @@ namespace peer_to_peer::peer
             // Update Interval
             getline(fileStream, strUpdateInterval);
             intUpdateInterval = stoi(strUpdateInterval);
+
+            // Peer ID (optional; used to display this peer's identity, "PeerN")
+            if(getline(fileStream, peerId))
+            {
+                while(!peerId.empty() && (peerId.back() == '\r' || peerId.back() == ' '))
+                    peerId.pop_back();
+            }
+
+            // Chunk delay in milliseconds (optional; paces downloads for demonstration)
+            string strChunkDelay;
+            if(getline(fileStream, strChunkDelay) && !strChunkDelay.empty())
+                chunkDelayMs = stoi(strChunkDelay);
+
             fileStream.close();
         }
         catch (...)
@@ -50,7 +65,9 @@ namespace peer_to_peer::peer
         
         return PeerClientConfig{
             tracker_addr,
-            intUpdateInterval
+            intUpdateInterval,
+            peerId,
+            chunkDelayMs
         };
     }
 

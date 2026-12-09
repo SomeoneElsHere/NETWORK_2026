@@ -192,10 +192,11 @@ namespace peer_to_peer
     ///
     void PeerManager::listen_for_peers(LISTEN_ERROR_HANDLER on_error, loop_rate_t listen_rate)
     {
-        int p = listen(this -> listen_sockfd, 5); // listen for max 5 clients in que. This prepares the FD to accept after connect from peer
+        int p = listen(this -> listen_sockfd, 16); // listen for a queue of pending clients (peers may connect in bursts)
         if (p == -1)
         {
-            on_error(errno, true);
+            if(on_error != nullptr)
+                on_error(errno, true);
             return;
         }
 
@@ -239,7 +240,12 @@ namespace peer_to_peer
                 continue;
             }
 
-            on_error(errcode, false);
+            // Interrupted accepts (e.g. by an arriving signal) are not real errors
+            if(errcode == EINTR || errcode == EAGAIN || errcode == EWOULDBLOCK)
+                continue;
+
+            if(on_error != nullptr)
+                on_error(errcode, false);
         }
 
         // Killswitch activated; no need to continue listening

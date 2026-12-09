@@ -20,6 +20,12 @@ namespace peer_to_peer::peer
 
         /// The updatetracker interval, in seconds
         int update_interval;
+
+        /// The peer's identifier used for display purposes (e.g. "1" prints as "Peer1"); empty when unset
+        string peer_id;
+
+        /// Artificial delay between downloaded chunks, in milliseconds (0 = no delay; used to pace demos)
+        int chunk_delay_ms;
     } PeerClientConfig;
 
     /**

@@ -307,7 +307,7 @@ namespace testing
 
             string cmd_string;
             cmd_string = cmd_stream.str();
-            int sent_bytes = send(sender_sockfd, cmd_string.c_str(), cmd_string.length(), 0);
+            int sent_bytes = send(sender_sockfd, cmd_string.c_str(), cmd_string.length(), MSG_NOSIGNAL);
             STEP_BEGIN(sent_bytes > 0)
                 cout << "Failed to send command: " << to_string(errno) << endl;
                 CLOSE_SENDER_FD

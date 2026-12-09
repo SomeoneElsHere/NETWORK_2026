@@ -50,6 +50,9 @@ namespace peer_to_peer
             /// An identifier string for the peer this worker is assigned to
             string peer_str;
 
+            /// Leftover bytes of an incomplete protocol line that arrived split across TCP segments
+            string pending_data;
+
             /**
              * Creates a blank slate worker
              */
