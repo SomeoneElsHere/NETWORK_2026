@@ -18,13 +18,13 @@ namespace peer_to_peer
     typedef struct file_segment_info
     {
         /// The name of the file the segment belongs to
-        const string& filename;
+        string filename;
 
         /// The byte within the file this segment starts covering from
-        const size_t start_byte;
+        size_t start_byte;
 
         /// The byte within the file this segment stops covering before
-        const size_t end_byte;
+        size_t end_byte;
 
         /**
          * Concatenates a shared directory path with the segment's source filename

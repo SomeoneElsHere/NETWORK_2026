@@ -5,6 +5,10 @@
 // C++ Standard Library
 #include <atomic>
 #include <chrono>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
 #include <thread>
 
 // Unix Specification
@@ -18,16 +22,27 @@ using namespace peer_to_peer::peer;
 
 namespace peer_to_peer
 {
+    class PeerShareManager;
+
     class Peer
     {
         public:
             /// The time between iterations of the tracker listening loop
             static constexpr duration TRACKER_LISTEN_DELAY = 10ms;
 
+            /// The default time between automatic updatetracker refreshes (15 minutes per the specification)
+            static constexpr int DEFAULT_UPDATE_INTERVAL_SECONDS = 900;
+
         private:
             /// The configuration values for the client thread of this peer
             PeerClientConfig client_config;
-    
+
+            /// The configuration values for this peer's file-sharing server, if sharing is enabled
+            optional<PeerServerConfig> server_config;
+
+            /// The peer manager serving this peer's shared files to other peers
+            PeerShareManager* share_manager;
+
             /// The socket used for communicating with the tracker server
             int tracker_socket_fd;
 
@@ -40,8 +55,29 @@ namespace peer_to_peer
             /// A kill switch used to terminate the connection to the tracker server and clean up resources
             atomic<bool> killswitch;
 
-            /// Whether the tracker listener thread has completed
-            //bool completed;
+            /// A mutex that keeps messages sent to the tracker server from interleaving
+            mutex tracker_send_mutex;
+
+            /// This machine's own IP address, as seen from the tracker connection
+            string own_ip;
+
+            /// Whether the tracker listener is currently collecting a multi-line "REP GET" reply
+            bool collecting_rep_get;
+
+            /// The accumulated tracker file content of an in-progress "REP GET" reply
+            string rep_get_content;
+
+            /// Filenames whose assembly is currently running (guards against duplicate downloads)
+            set<string> active_downloads;
+
+            /// The mutex protecting the active download set
+            mutex downloads_mutex;
+
+            /// The thread that periodically sends updatetracker messages to the tracker server
+            thread* update_thread;
+
+            /// A kill switch used to terminate the periodic updatetracker thread
+            atomic<bool> update_killswitch;
 
         public:
             /**
@@ -60,11 +96,58 @@ namespace peer_to_peer
              */
             ~Peer();
 
+            /**
+             * Sets the configuration used by this peer's file-sharing server.
+             * Without a server configuration the peer runs as a client only.
+             * @param serverConfig The configuration values for the server thread
+             */
+            void set_server_config(PeerServerConfig serverConfig);
+
+            /**
+             * Attempts to start this peer's file-sharing server, so that other
+             * peers can request file chunks from its shared folder
+             * @param error_code The memory location to store the error code, if opening the server fails
+             * @return true if the server thread started listening; otherwise, false
+             */
+            bool try_start_server(int* error_code);
+
+            /**
+             * Stops this peer's file-sharing server (if one was started)
+             */
+            void close_server();
+
         private:
+             /**
+             * Shared member initialization used by both constructors
+             */
+            void init_members();
+
              /**
              * Receives messages from a tracker server until its connection closes
              */
             void listen_to_tracker();
+
+            /**
+             * Handles one complete line of a tracker server reply,
+             * keeping track of multi-line "REP GET" blocks
+             * @param line The received line, without its line ending
+             */
+            void process_tracker_line(const string& line);
+
+            /**
+             * Verifies, caches, and acts on the tracker file contained in a "REP
+             * GET" reply: the download of the file starts automatically
+             * @param content The tracker file content inside the reply
+             * @param claimed_md5 The MD5 checksum announced by the reply (from "REP GET END")
+             */
+            void process_tracker_file(const string& content, const string& claimed_md5);
+
+            /**
+             * The routine of the periodic updatetracker thread: announces every
+             * shared file to the tracker server, and asks for fresh tracker files
+             * for files that are still incomplete
+             */
+            void update_timer_loop();
 
         public:
             /**
@@ -95,6 +178,26 @@ namespace peer_to_peer
              * @return true if the message was successfully sent; otherwise, false
              */
             bool try_send_to_tracker(std::string message, int len, int* error_code);
+
+            /**
+             * Sends a message to the tracker server, synchronized against the
+             * other threads of this peer (used by the listener and timer threads)
+             * @param message The protocol message to send (including < > and newline)
+             */
+            void send_to_tracker_locked(const string& message);
+
+            /**
+             * Checks the local tracker file cache and the shared folder for
+             * incomplete files and asks the tracker server for fresh tracker
+             * files, so that their downloads resume instead of starting over
+             */
+            void resume_incomplete();
+
+            /**
+             * Starts the periodic updatetracker thread (interval comes from the
+             * clientThreadConfig file; 15 minutes by default)
+             */
+            void start_update_timer();
 
             /**
              * Closes the connection with the tracker server (if one was established)

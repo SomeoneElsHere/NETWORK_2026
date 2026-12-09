@@ -58,11 +58,30 @@ namespace peer_to_peer
         if(this -> peer_listener != nullptr)
             this -> stop_listening();
 
+        // Signal every remaining worker to stop; shutting down their sockets
+        // wakes any worker blocked in recv() so it can terminate promptly
+        this -> connection_mutex.lock();
+        for(size_t i = 0; i < this -> max_peer_count; i ++)
+        {
+            if(this -> connected_peers[i].has_value())
+                this -> connected_peers[i] -> worker -> signal_to_stop(worker_shutdown_reason::MANAGER_GLOBAL);
+        }
+        this -> connection_mutex.unlock();
+
         // Wait for all peer connections to be terminated before destroying the management thread
         wait_and_dispose_thread(this -> peer_connection_manager);
 
-        this -> killswitch.store(false);
-
+        // Dispose of any workers that completed during the shutdown above
+        for(size_t i = 0; i < this -> max_peer_count; i ++)
+        {
+            if(this -> connected_peers[i].has_value())
+            {
+                PeerWorker* worker = this -> connected_peers[i] -> worker;
+                worker -> wait_for_completion();
+                delete worker;
+                this -> connected_peers[i] = nullopt;
+            }
+        }
         delete[] this -> connected_peers;
     }
 

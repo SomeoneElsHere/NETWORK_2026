@@ -19,7 +19,7 @@ namespace peer_to_peer
     {
         if(shared_directory.empty())
             return this -> filename;
-        return shared_directory + "\\" + this -> filename;
+        return shared_directory + "/" + this -> filename;
     }
 
     ///
