@@ -98,6 +98,12 @@ namespace peer_to_peer
     void PeerShareWorker::handle_get_chunk(const vector<string>& args)
     {
         // <GET filename start_byte end_byte>
+        // Only a plain file name (no directory parts) may be served from the shared folder
+        if(!is_plain_filename(args[0]))
+        {
+            send_string(this -> get_peer_socket_fd(), encapsulate("GET " + COMMAND_RESULT_FAIL));
+            return;
+        }
         string start_str = args[1];
         string end_str = args[2];
         if(!valid_uint(start_str) || !valid_uint(end_str))

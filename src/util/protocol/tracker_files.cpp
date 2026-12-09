@@ -265,8 +265,7 @@ namespace peer_to_peer
 
         PeerInfo next_peer;
 
-        bool allRequiredFields = false;
-        bool descriptionKeyPresent = false;
+        bool allRequiredFields = false; // Filename, Filesize and MD5 were all read (Description is optional)
 
         while(!stream.eof())
         {
@@ -289,7 +288,7 @@ namespace peer_to_peer
                 // Filename
                 filename = values[0];
 
-                if(filesize.has_value() && md5.has_value() && descriptionKeyPresent)
+                if(filesize.has_value() && md5.has_value())
                     allRequiredFields = true;
             }
             else if(key == KEY_FILESIZE)
@@ -301,16 +300,15 @@ namespace peer_to_peer
                 // Filesize
                 filesize = stoul(values[0]);
 
-                if(filename.has_value() && md5.has_value() && descriptionKeyPresent)
+                if(filename.has_value() && md5.has_value())
                     allRequiredFields = true;
             }
             else if(key == KEY_DESCRIPTION)
             {
-                // Description (optional)
+                // Description (optional; a tracker file without this line is accepted)
                 if(!values.empty())
                     description = values[0];
 
-                descriptionKeyPresent = true;
                 if(filename.has_value() && filesize.has_value() && md5.has_value())
                     allRequiredFields = true;
             }
@@ -323,7 +321,7 @@ namespace peer_to_peer
                 // MD5 hash
                 md5 = values[0];
 
-                if(filename.has_value() && filesize.has_value() && descriptionKeyPresent)
+                if(filename.has_value() && filesize.has_value())
                     allRequiredFields = true;
             }
             else if(allRequiredFields && values.size() == 4)

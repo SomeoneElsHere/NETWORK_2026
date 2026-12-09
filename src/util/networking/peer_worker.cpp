@@ -20,7 +20,7 @@ namespace peer_to_peer
         manager(manager),
         peer_fd(peer_fd),
         peer_address(ip_addr_str(peer_ipv4)),
-        peer_port(peer_ipv4.sin_port),
+        peer_port(ntohs(peer_ipv4.sin_port)), // host byte order, so the port prints correctly
         work_rate(work_rate),
         close_fd_on_completion(close_fd_on_completion),
         completed(false),

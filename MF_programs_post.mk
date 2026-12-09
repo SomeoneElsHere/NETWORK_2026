@@ -38,7 +38,7 @@ $(DIR_BUILD_UTIL)/%.out: $(DIR_SRC_UTIL)/%.cpp $(DIR_SRC_UTIL)/%.hpp | $$(@D)
 
 # Create each required utility subdirectory if needed by files
 $(UTIL_SEARCH_DIRECTORIES:%=$(DIR_BUILD)/%): $(DIR_BUILD)/%:
-	mkdir $@
+	mkdir -p $@
 
 # Ensure utility build directory exists
 #$(DIR_BUILD_UTIL): 

@@ -1,5 +1,6 @@
 #include "peer/config.hpp"
 #include "peer/peer.hpp"
+#include "util/networking/misc.hpp"
 
 #include <csignal>
 #include <cstring>
@@ -35,6 +36,11 @@ int main()
     int error_code = 0;
     Peer peer(clientConfig.value());
 
+    // Print commands with this peer's identity in demonstration mode (e.g. "Peer1: createtracker ...").
+    // Progress and status messages are only shown outside demonstration mode, where the
+    // screen is to show nothing but the events the demonstration lists (errors are always shown)
+    const bool demo = peer.demo_mode();
+
     // The server thread (serving file chunks to other peers) is configured by
     // serverThreadConfig.cfg; without it the peer runs as a client only
     optional<PeerServerConfig> serverConfig = try_parse_peer_server_config("./serverThreadConfig.cfg");
@@ -46,31 +52,30 @@ int main()
             cout << "Could not start this peer's server thread. Error code: " << error_code << endl;
             return 2;
         }
-        cout << "Listening for peers on port " << serverConfig -> port
-             << "; sharing folder \"" << serverConfig -> shared_directory << "\"." << endl;
+        if(!demo)
+            cout << "Listening for peers on port " << serverConfig -> port
+                 << "; sharing folder \"" << serverConfig -> shared_directory << "\"." << endl;
     }
-    else
+    else if(!demo)
         cout << "No serverThreadConfig.cfg found; running without sharing files to other peers." << endl;
 
-    cout << "Attempting to open the socket..." << endl;
     if(!peer.try_init_socket(&error_code))
     {
         cout << "Could not open a socket for connection. Error code: " << error_code << endl;
         return 2;
     }
 
-    cout << "Attempting to establish a connection..." << endl;
     if(!peer.try_connect(&error_code))
     {
         cout << "Connection could not be successfully established. Error code: " << error_code << endl;
         return 3;
     }
 
-    cout << "Connection successfully established." << endl;
+    if(!demo)
+        cout << "Connected to the tracker server at " << ip_addr_str(clientConfig -> tracker_addr)
+             << ':' << ntohs(clientConfig -> tracker_addr.sin_port) << '.' << endl;
 
-    // Print commands with this peer's identity in demonstration mode (e.g. "Peer1: createtracker ..."),
-    // and arrange for SIGINT/SIGTERM to terminate the peer gracefully ("PeerN terminated")
-    const bool demo = peer.demo_mode();
+    // Arrange for SIGINT/SIGTERM to terminate the peer gracefully ("PeerN terminated" in demonstration mode)
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = handle_termination_signal;
@@ -87,13 +92,16 @@ int main()
         cout << "Type a command (e.g. \"REQ LIST\", \"GET file.txt.track\", \"createtracker ...\") or \"exit\" to quit." << endl;
 
     string message;
-    do {
-        message.clear();
-        getline(cin, message);
-        if(g_termination_signaled)
+    while(true)
+    {
+        // The end of input (Ctrl-D) or a termination signal ends the peer. An empty line is
+        // merely skipped, so a stray press of Enter cannot close the peer while commands are typed by hand
+        if(!getline(cin, message) || g_termination_signaled)
             break;
-        if(message == commandstr_exit || message.empty())
+        if(message == commandstr_exit)
             break;
+        if(message.find_first_not_of(" \t\r") == string::npos)
+            continue;
 
         // In demonstration mode each command is printed together with this peer's identity
         if(demo)
@@ -115,7 +123,6 @@ int main()
             cout << "An exception was thrown while trying to send message." << endl;
         }
     }
-    while(true);
 
     peer.close_peer();
 

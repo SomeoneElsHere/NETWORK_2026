@@ -156,7 +156,7 @@ namespace peer_to_peer
 
         addrinfo* addrList = make_connection_list(listen_port); 
 
-        for(addrinfo* addr = addrList; addr; addr = addrList->ai_next)
+        for(addrinfo* addr = addrList; addr; addr = addr->ai_next)
         {
             // try the socket
             this -> listen_sockfd = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
@@ -184,6 +184,8 @@ namespace peer_to_peer
             close(this -> listen_sockfd); // failure, clean the socket and continue
         } // end for(...)
 
+        if(addrList != nullptr)
+            freeaddrinfo(addrList);
         this -> listen_sockfd = -1;
         _debug_print("Failed to find a suitable peer manager listening socket.");
         return false;

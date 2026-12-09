@@ -128,4 +128,13 @@ namespace peer_to_peer
       strtoumax(alleged_number.c_str(), &endptr, 10); 
       return ((*endptr) == '\0') && (endptr != alleged_number.c_str()) && (!errno);
     }
+
+    ///
+    bool is_plain_filename(const string& filename) {
+      // sanitize
+      if(filename.empty() || filename == "." || filename == "..") return false;
+
+      // separators of either convention are rejected
+      return (filename.find('/') == string::npos) && (filename.find('\\') == string::npos);
+    }
 }

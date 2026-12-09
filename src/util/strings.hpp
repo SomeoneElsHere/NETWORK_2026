@@ -52,4 +52,12 @@ namespace peer_to_peer
      * @return true if the string contains a valid unsigned integer; otherwise, false
      */
     bool valid_uint(string& alleged_number);
+
+    /**
+     * Checks that a file name received over the network is a plain file name (no directory components),
+     * so that a request can never reach a file outside a shared folder
+     * @param filename The file name to check
+     * @return true if the name is non-empty and contains no path separators and is not a directory reference; otherwise, false
+     */
+    bool is_plain_filename(const string& filename);
 }

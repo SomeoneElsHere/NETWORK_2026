@@ -11,6 +11,7 @@
 
 // C++ Standard Library
 #include <cstring>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -31,6 +32,28 @@ namespace peer_to_peer
             cerr << "The peer sharing server stopped listening. Error code: " << error_code << endl;
         else
             _debug_print("A peer connection attempt failed. Error code: " + to_string(error_code));
+    }
+
+    ///
+    /// Determines whether a tracker server reply is a routine acknowledgement that needs no attention:
+    /// a successful createtracker/updatetracker, or a line of a LIST reply. In demonstration mode
+    /// these replies are not displayed, so the screen shows only the events the demonstration lists.
+    /// @param line The reply line, without its line ending
+    /// @return true if the reply is a routine success acknowledgement; otherwise, false
+    static bool is_routine_reply(const string& line)
+    {
+        static const string SUCC_ENDING = " succ>";
+        if(line.compare(0, 15, "<updatetracker ") == 0
+            && line.size() > SUCC_ENDING.size()
+            && line.compare(line.size() - SUCC_ENDING.size(), SUCC_ENDING.size(), SUCC_ENDING) == 0)
+            return true;
+        if(line == "<createtracker succ>")
+            return true;
+        if(line.compare(0, 9, "<REP LIST") == 0) // "<REP LIST X>" and "<REP LIST END>"
+            return true;
+        if(line.size() > 1 && line[0] == CH_COMMAND_OPEN && isdigit((unsigned char)line[1])) // "<1 filename size md5>"
+            return true;
+        return false;
     }
 
     ///
@@ -180,8 +203,11 @@ namespace peer_to_peer
             return;
         }
 
-        // Every other tracker reply is simply displayed on the screen
-        cout << this -> peer_prefix << line << endl;
+        // Every other tracker reply is displayed on the screen, as a person testing the protocol
+        // commands by hand expects to see them (e.g. "<createtracker succ>"). In demonstration mode
+        // the routine acknowledgements of the peer's own automatic messages are left out.
+        if(!this -> demo_mode() || !is_routine_reply(line))
+            cout << this -> peer_prefix << line << endl;
     }
 
     ///
@@ -407,6 +433,14 @@ namespace peer_to_peer
                 continue;
 
             string filename = name.substr(0, name.size() - ext.size());
+
+            // A download that is already running needs no new tracker file
+            {
+                lock_guard<mutex> guard(this -> downloads_mutex);
+                if(this -> active_downloads.find(filename) != this -> active_downloads.end())
+                    continue;
+            }
+
             unsigned long long have = 0;
             if(filesystem::exists(shared_dir + "/" + filename, ec))
                 have = (unsigned long long)filesystem::file_size(shared_dir + "/" + filename, ec);

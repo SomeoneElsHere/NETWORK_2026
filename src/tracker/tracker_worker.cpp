@@ -194,6 +194,13 @@ namespace peer_to_peer
     {
         // The specification's message is "<GET filename.track>"; accept the
         // requested filename with or without the .track extension
+        if(!is_plain_filename(filename))
+        {
+            // A name with directory parts could reach outside the shared folder; it is refused
+            send_string(this -> get_peer_socket_fd(), encapsulate("GET " + COMMAND_RESULT_FAIL));
+            cout << "Peer " + this -> get_peer_str() + " requested a tracker file with an invalid name '" + filename + "'." << endl;
+            return;
+        }
         string tracker_name = filename;
         const string& ext = TrackerFile::FILE_EXTENSION;
         if(tracker_name.size() < ext.size() || tracker_name.compare(tracker_name.size() - ext.size(), ext.size(), ext) != 0)
@@ -360,7 +367,9 @@ namespace peer_to_peer
         }
 
         this -> send_result_string(COMMAND_TRACKER_UPDATE + " " + filename, COMMAND_RESULT_SUCCESS);
-        cout << "Tracker file \"" + filename + TrackerFile::FILE_EXTENSION + "\" updated by " + peer.addr + ":" + to_string(peer.port)
-             + " (bytes " + to_string(peer.start_byte) + "-" + to_string(peer.end_byte) + ")." << endl;
+        // Routine refreshes are only traced in debug builds; a downloading peer announces every
+        // segment it completes, which would otherwise flood the tracker's screen
+        _debug_print("Tracker file \"" + filename + TrackerFile::FILE_EXTENSION + "\" updated by " + peer.addr + ":" + to_string(peer.port)
+             + " (bytes " + to_string(peer.start_byte) + "-" + to_string(peer.end_byte) + ").");
     }
 }
