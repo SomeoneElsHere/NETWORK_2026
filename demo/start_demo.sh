@@ -1,37 +1,81 @@
 #!/usr/bin/env bash
 # ============================================================================
-# Final demonstration starter script (CS 4390/5390 course project)
+# Final demonstration script (CS 4390/5390 course project), in two stages:
 #
-# Usage:
-#   1. On the TRACKER computer: delete all .track files from the tracker's
-#      shared folder, then start the tracker
-#      (for a one-machine rehearsal, this script can do that itself --
-#      see START_LOCAL_TRACKER in demo.cfg)
-#   2. On the PEER computer:  ./start_demo.sh
+# Stage 1 -- before your turn (not part of the 5 minutes):
+#   ./start_demo.sh prepare
+#     - builds the programs (make build_all)
+#     - shows the IP addresses of the two computers
+#     - empties the tracker's folder (over SSH when TRACKER_SSH is set in
+#       demo.cfg; otherwise prints what to do on the tracker computer)
+#     - recreates peers/peerN: configuration files, Peer 1 sharing only the small
+#       file, Peer 2 only the large file, Peers 3-13 with empty shared folders
+#     - shows a configuration file, the shared files and their MD5 checksums
+#     - opens one terminal window per peer when PEER_TERMINAL is set
 #
-# The script reads demo.cfg, generates one configuration file set per peer,
-# then follows the demonstration timeline:
-#   t=0:00   peers 1-2 start (seeders, send createtracker)
-#   t=0:30   peers 3-8 start  (LIST + GET both files)
-#   t=1:30   peers 9-13 start (LIST + GET both files); peers 1-2 terminate
-#   exit     every peer holds both files; MD5 checksums are shown
+# Stage 2 -- during the demo (about 3 1/2 minutes):
+#   ./start_demo.sh run
+#     - makes sure the tracker is running on the tracker computer: starts it over
+#       SSH when TRACKER_SSH is set and nothing is listening yet; otherwise waits
+#       until you start it there
+#     - t=0:00  Peers 1-2 start (createtracker); shows the two .track files the
+#              tracker created on disk (when TRACKER_SSH is set)
+#     - t=0:30  Peers 3-8 start  (REQ LIST, then GET for both files)
+#     - t=1:30  Peers 9-13 start (same); then Peers 1-2 terminate
+#     - waits for Peers 3-13 to finish, shows Peer 13's shared folder and
+#       compares the MD5 checksum of its large file with the original's
+#
+# ./start_demo.sh without an argument runs stage 1 and then stage 2 (rehearsal).
+#
+# Every peer's screen is written to peers/peerN/peer.log; set PEER_TERMINAL in
+# demo.cfg to open a window per peer, or show logs yourself with
+# "tail -f peers/peerN/peer.log". With LIVE_VIEW=1 this terminal also echoes
+# every event line of every peer (per-chunk "downloading" lines stay in the logs).
 # ============================================================================
 set -u
 cd "$(dirname "$0")"
 source ./demo.cfg
 
-PEER_BIN="$(realpath ../bin/peer/peer)"      # built with `make build_all` in the project root
-TRACKER_BIN="$(realpath ../bin/tracker/tracker)"
+PEER_BIN="$(realpath ../bin/peer/peer)"        # built by stage 1 (make build_all)
+TRACKER_BIN="$(realpath ../bin/tracker/tracker)"  # only used by a local tracker (START_LOCAL_TRACKER=1)
+PEER_TERMINAL="${PEER_TERMINAL:-}"             # optional: command prefix that opens a terminal window per peer
+LIVE_VIEW="${LIVE_VIEW:-1}"                     # 1: echo every peer's event lines in this terminal
+TRACKER_SSH="${TRACKER_SSH:-}"                  # optional: SSH host of the tracker computer
+TRACKER_DIR="${TRACKER_DIR:-}"                 # project folder on the tracker computer (relative to the home folder)
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5)
+SSH_OK=0
 
 [ "$PEER_IP" = "auto" ] && PEER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -z "$PEER_IP" ] && PEER_IP="127.0.0.1"
 
-[ -x "$PEER_BIN" ] || { echo "peer binary not found at $PEER_BIN -- run 'make build_all' first"; exit 1; }
-
 # ---------------------------------------------------------------- helpers --
 log() { printf '[t+%02d:%02d] %s\n' "$((SECONDS/60))" "$((SECONDS%60))" "$*"; }
+show() { printf '        %s\n' "$*"; }        # indented detail lines (file contents, addresses)
+fail() { echo "ERROR: $*" >&2; exit 1; }
 
-declare -a PEER_PIDS=()   # peer process PIDs, indexed by peer number
+# Runs a command on the tracker computer; returns non-zero when SSH is not usable
+on_tracker() {
+    [ -n "$TRACKER_SSH" ] && [ "$SSH_OK" = "1" ] || return 1
+    ssh "${SSH_OPTS[@]}" "$TRACKER_SSH" "$@"
+}
+
+# Determines whether the tracker server accepts connections
+tracker_listening() { (exec 3<>"/dev/tcp/$TRACKER_IP/$TRACKER_PORT") 2>/dev/null; }
+
+check_tracker_ssh() {
+    [ -n "$TRACKER_SSH" ] || return 0
+    if ssh "${SSH_OPTS[@]}" "$TRACKER_SSH" true 2>/dev/null; then
+        SSH_OK=1
+    else
+        SSH_OK=0
+        echo "WARNING: cannot reach the tracker computer with 'ssh $TRACKER_SSH'; its folder must be emptied and its tracker started by hand." >&2
+    fi
+}
+
+declare -a PEER_PIDS=()     # peer process PIDs, indexed by peer number
+declare -a WINDOW_PIDS=()   # PIDs of the terminal windows showing peers' logs
+LIVE_PID=""
+WINDOWS_PIDFILE="$PEER_ROOT/.windows.pid"
 
 start_peer() { # <peer_number> <commands...>
     local n="$1"; shift
@@ -41,11 +85,48 @@ start_peer() { # <peer_number> <commands...>
         exec sleep 1000   # keep stdin open so the peer does not exit on EOF
     ) | ( cd "$dir" && exec "$PEER_BIN" ) > "$dir/peer.log" 2>&1 &
     PEER_PIDS[$n]=$!
-    log "started Peer$n (pid ${PEER_PIDS[$n]}, log $dir/peer.log): $*"
+    log "Peer$n started (log $dir/peer.log): $*"
+}
+
+open_peer_windows() {   # one terminal window per peer, following the peer's log as it grows
+    [ -n "$PEER_TERMINAL" ] || return 0
+    local n
+    for n in $(seq 1 "$PEER_COUNT"); do
+        $PEER_TERMINAL tail -n +1 -F "$PEER_ROOT/peer$n/peer.log" >/dev/null 2>&1 &
+        WINDOW_PIDS+=($!)
+    done
+    printf '%s\n' "${WINDOW_PIDS[@]}" > "$WINDOWS_PIDFILE"
+    log "opened $PEER_COUNT terminal windows ($PEER_TERMINAL), one per peer"
+}
+
+close_peer_windows() {
+    local pid
+    for pid in "${WINDOW_PIDS[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
+    if [ -f "$WINDOWS_PIDFILE" ]; then
+        while read -r pid; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done < "$WINDOWS_PIDFILE"
+        rm -f "$WINDOWS_PIDFILE"
+    fi
+}
+
+start_live_view() {
+    [ "$LIVE_VIEW" = "1" ] || return 0
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "WARNING: python3 not found; the live view is off (peer logs: $PEER_ROOT/peerN/peer.log)" >&2
+        return 0
+    fi
+    local files=() n
+    for n in $(seq 1 "$PEER_COUNT"); do files+=("$PEER_ROOT/peer$n/peer.log"); done
+    if [ "$START_LOCAL_TRACKER" = "1" ]; then files+=("$TRACKER_WORKDIR/tracker.log"); fi
+    # Whole lines only, so output written by many peers at once is never shown as fragments
+    python3 live_view.py "${files[@]}" &
+    LIVE_PID=$!
+    log "live view on: every event line of every peer is echoed here (per-chunk lines only in the log files)"
 }
 
 cleanup() {
     log "cleaning up..."
+    [ -n "$LIVE_PID" ] && kill "$LIVE_PID" 2>/dev/null
+    close_peer_windows
     [ -n "${TRACKER_PID:-}" ] && kill "$TRACKER_PID" 2>/dev/null
     for pid in "${PEER_PIDS[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
     pkill -f 'sleep 1000' 2>/dev/null
@@ -53,109 +134,200 @@ cleanup() {
 }
 trap cleanup INT TERM
 
-# ------------------------------------------------------------------- prep --
-log "peer computer IP: $PEER_IP    tracker: $TRACKER_IP:$TRACKER_PORT"
+measure_shared_files() {   # sizes and MD5 checksums of the two files the seeds share
+    SMALL_SIZE=$(stat -c%s "$PEER_ROOT/peer1/shared/$SMALL_FILE")
+    LARGE_SIZE=$(stat -c%s "$PEER_ROOT/peer2/shared/$LARGE_FILE")
+    SMALL_MD5=$(md5sum "$PEER_ROOT/peer1/shared/$SMALL_FILE" | cut -d' ' -f1)
+    LARGE_MD5=$(md5sum "$PEER_ROOT/peer2/shared/$LARGE_FILE" | cut -d' ' -f1)
+}
 
-# All peer ports must be free (leftover peers from a previous run would claim them)
-busy=""
-for n in $(seq 1 "$PEER_COUNT"); do
-    port=$((BASE_PEER_PORT + n - 1))
-    if ss -tln 2>/dev/null | grep -q ":$port "; then
-        busy="$busy $port"
-    fi
-done
-if [ "$START_LOCAL_TRACKER" = "1" ] && ss -tln 2>/dev/null | grep -q ":$TRACKER_PORT "; then
-    busy="$busy $TRACKER_PORT(tracker)"
-fi
-if [ -n "$busy" ]; then
-    echo "These ports are already in use:$busy"
-    echo "Stop the processes holding them (e.g. 'pkill -x peer; pkill -x tracker') and run this script again."
-    exit 1
-fi
+# ------------------------------------------------- stage 1: before your turn --
+stage_prepare() {
+    log "stage 1 (before your turn): preparing the peer computer for the demonstration"
+    check_tracker_ssh
 
-# The tracker folder must be empty and peers 3-13 must hold no downloaded files
-rm -rf "$PEER_ROOT"
-mkdir -p "$PEER_ROOT"
+    # Build the programs with the makefile (no-op when already up to date)
+    ( cd .. && make build_all >/dev/null ) || fail "build failed; run 'make build_all' in the project folder and check the errors"
+    [ -x "$PEER_BIN" ] || fail "peer binary not found at $PEER_BIN"
+    log "programs built: $PEER_BIN, $TRACKER_BIN"
 
-# Per-peer working folders + configuration files (one set per peer).
-# Peers 1-8 download at full speed (so both files are fully present in the
-# swarm before peers 1-2 terminate); peers 9-13 are paced so their large-file
-# download visibly exceeds 1 minute 20 seconds.
-for n in $(seq 1 "$PEER_COUNT"); do
-    dir="$PEER_ROOT/peer$n"
-    if [ "$n" -ge "$BATCH3_START" ]; then
-        chunk_delay="$CHUNK_DELAY_MS_LATE"
+    # The IP addresses of the two computers
+    log "peer computer:    $(hostname)   IP address(es): $(hostname -I 2>/dev/null | tr -s ' ')"
+    if [ "$SSH_OK" = "1" ]; then
+        log "tracker computer: $TRACKER_SSH   IP address(es): $(ssh "${SSH_OPTS[@]}" "$TRACKER_SSH" 'hostname -I' 2>/dev/null | tr -s ' ')"
     else
-        chunk_delay="$CHUNK_DELAY_MS_EARLY"
+        log "tracker computer: $TRACKER_IP (tracker server port $TRACKER_PORT)"
     fi
-    mkdir -p "$dir/shared"
-    printf '%s\n%s\n%s\n%s\n%s\n' \
-        "$TRACKER_PORT" "$TRACKER_IP" "$UPDATE_INTERVAL" "$n" "$chunk_delay" \
-        > "$dir/clientThreadConfig.cfg"
-    printf '%s\n./shared/\n' "$((BASE_PEER_PORT + n - 1))" > "$dir/serverThreadConfig.cfg"
-done
-log "generated per-peer configuration files under $PEER_ROOT/ (peer1 example below)"
-sed 's/^/        peer1 clientThreadConfig.cfg: /' "$PEER_ROOT/peer1/clientThreadConfig.cfg"
 
-# Peer 1 shares only the small file; peer 2 shares only the large file
-dd if=/dev/urandom of="$PEER_ROOT/peer1/shared/$SMALL_FILE" bs=1024 count="$SMALL_FILE_KB" status=none
-dd if=/dev/urandom of="$PEER_ROOT/peer2/shared/$LARGE_FILE" bs=1M  count="$LARGE_FILE_MB"  status=none
-SMALL_SIZE=$(stat -c%s "$PEER_ROOT/peer1/shared/$SMALL_FILE")
-LARGE_SIZE=$(stat -c%s "$PEER_ROOT/peer2/shared/$LARGE_FILE")
-SMALL_MD5=$(md5sum "$PEER_ROOT/peer1/shared/$SMALL_FILE" | cut -d' ' -f1)
-LARGE_MD5=$(md5sum "$PEER_ROOT/peer2/shared/$LARGE_FILE" | cut -d' ' -f1)
-log "staged $SMALL_FILE ($SMALL_SIZE bytes) in peer1/shared, $LARGE_FILE ($LARGE_SIZE bytes) in peer2/shared"
-
-# ------------------------------------------------------- (optional) tracker --
-if [ "$START_LOCAL_TRACKER" = "1" ]; then
-    rm -rf "$TRACKER_WORKDIR"; mkdir -p "$TRACKER_WORKDIR/shared"
-    printf '%s\n./shared/\n30\n' "$TRACKER_PORT" > "$TRACKER_WORKDIR/sconfig"
-    ( cd "$TRACKER_WORKDIR" && exec "$TRACKER_BIN" ) > "$TRACKER_WORKDIR/tracker.log" 2>&1 &
-    TRACKER_PID=$!
-    log "local tracker started (pid $TRACKER_PID); its shared folder is empty: $(ls "$TRACKER_WORKDIR/shared" | wc -l) file(s)"
-    sleep 1
-fi
-
-# ------------------------------------------------------------- t=0: batch 1 --
-start_peer 1 "createtracker $SMALL_FILE $SMALL_SIZE Small_demo_file $SMALL_MD5 $PEER_IP $BASE_PEER_PORT"
-start_peer 2 "createtracker $LARGE_FILE $LARGE_SIZE Large_demo_file $LARGE_MD5 $PEER_IP $((BASE_PEER_PORT + 1))"
-
-# ------------------------------------------------------------- t=0:30 etc. --
-get_both=( "REQ LIST" "GET $SMALL_FILE.track" "GET $LARGE_FILE.track" )
-
-sleep "$BATCH2_DELAY"
-for n in 3 4 5 6 7 8; do start_peer "$n" "${get_both[@]}"; done
-
-sleep $((BATCH3_DELAY - BATCH2_DELAY))
-for n in 9 10 11 12 13; do start_peer "$n" "${get_both[@]}"; done
-
-# Peers 1-2 must terminate after peers 9-13 start (they print "PeerN terminated")
-log "terminating peers 1-2; peers 3-13 continue downloading from each other"
-kill -TERM "${PEER_PIDS[1]}" "${PEER_PIDS[2]}" 2>/dev/null
-
-# ------------------------------------------------------------------ results --
-log "waiting for peers 3-13 to complete both downloads..."
-deadline=$((SECONDS + 240))
-while [ "$SECONDS" -lt "$deadline" ]; do
-    done_count=0
-    for n in $(seq 3 "$PEER_COUNT"); do
-        d="$PEER_ROOT/peer$n/shared"
-        [ -f "$d/$SMALL_FILE" ] && [ "$(stat -c%s "$d/$SMALL_FILE")" = "$SMALL_SIZE" ] \
-        && [ -f "$d/$LARGE_FILE" ] && [ "$(stat -c%s "$d/$LARGE_FILE")" = "$LARGE_SIZE" ] \
-            && done_count=$((done_count + 1))
+    # All peer ports must be free (leftover peers from a previous run would claim them)
+    local busy="" n port
+    for n in $(seq 1 "$PEER_COUNT"); do
+        port=$((BASE_PEER_PORT + n - 1))
+        if ss -tln 2>/dev/null | grep -q ":$port "; then busy="$busy $port"; fi
     done
-    [ "$done_count" -eq $((PEER_COUNT - 2)) ] && break
-    sleep 5
-done
+    if [ "$START_LOCAL_TRACKER" = "1" ] && ss -tln 2>/dev/null | grep -q ":$TRACKER_PORT "; then
+        busy="$busy $TRACKER_PORT(tracker)"
+    fi
+    [ -n "$busy" ] && fail "these ports are already in use:$busy -- stop the processes holding them (e.g. 'pkill -x peer; pkill -x tracker') and run this again"
+    close_peer_windows
 
-log "peers holding both files: $done_count/$((PEER_COUNT - 2))"
-echo "======================================================================="
-echo "  MD5 of the original large file (peer 2):   $LARGE_MD5"
-[ -f "$PEER_ROOT/peer13/shared/$LARGE_FILE" ] && \
-echo "  MD5 of peer 13's downloaded large file:  $(md5sum "$PEER_ROOT/peer13/shared/$LARGE_FILE" | cut -d' ' -f1)"
-echo "  (peer 13 small file: $(md5sum "$PEER_ROOT/peer13/shared/$SMALL_FILE" 2>/dev/null | cut -d' ' -f1) | original $SMALL_MD5)"
-echo "======================================================================="
+    # The tracker's folder must be empty (delete all tracker files)
+    if [ "$START_LOCAL_TRACKER" = "1" ]; then
+        rm -rf "$TRACKER_WORKDIR"; mkdir -p "$TRACKER_WORKDIR/shared"
+        log "local tracker folder emptied ($TRACKER_WORKDIR/shared)"
+    elif [ "$SSH_OK" = "1" ]; then
+        local count
+        count=$(on_tracker "cd '$TRACKER_DIR' && mkdir -p shared && rm -f shared/*.track && ls shared | wc -l" 2>/dev/null) || count="?"
+        log "tracker folder on $TRACKER_SSH emptied ($TRACKER_DIR/shared now holds $count file(s))"
+    else
+        log "on the tracker computer: delete all *.track files from the tracker's shared folder before the demo"
+    fi
 
-# leave peers running so their screens stay up; Ctrl-C here ends everything
-log "demo timeline complete; press Ctrl-C to stop all peers"
-wait
+    # Peer folders: configuration files, and only the files the seeds share
+    rm -rf "$PEER_ROOT"
+    mkdir -p "$PEER_ROOT"
+    local dir chunk_delay
+    for n in $(seq 1 "$PEER_COUNT"); do
+        dir="$PEER_ROOT/peer$n"
+        # Peers 1-8 download at full speed (so both files are fully present in the
+        # swarm before peers 1-2 terminate); peers 9-13 are paced so their large-file
+        # download visibly exceeds 1 minute 20 seconds.
+        if [ "$n" -ge "$BATCH3_START" ]; then chunk_delay="$CHUNK_DELAY_MS_LATE"; else chunk_delay="$CHUNK_DELAY_MS_EARLY"; fi
+        mkdir -p "$dir/shared"
+        printf '%s\n%s\n%s\n%s\n%s\n' \
+            "$TRACKER_PORT" "$TRACKER_IP" "$UPDATE_INTERVAL" "$n" "$chunk_delay" > "$dir/clientThreadConfig.cfg"
+        printf '%s\n./shared/\n' "$((BASE_PEER_PORT + n - 1))" > "$dir/serverThreadConfig.cfg"
+    done
+    dd if=/dev/urandom of="$PEER_ROOT/peer1/shared/$SMALL_FILE" bs=1024 count="$SMALL_FILE_KB" status=none
+    dd if=/dev/urandom of="$PEER_ROOT/peer2/shared/$LARGE_FILE" bs=1M count="$LARGE_FILE_MB" status=none
+    measure_shared_files
+    log "Peer 1 shares only $SMALL_FILE ($SMALL_SIZE bytes); Peer 2 shares only $LARGE_FILE ($LARGE_SIZE bytes); Peers 3-$PEER_COUNT start with empty shared folders"
+
+    # Briefly show the configuration files
+    log "configuration files (Peer 1):"
+    show "peers/peer1/clientThreadConfig.cfg: tracker port $TRACKER_PORT, tracker IP $TRACKER_IP, updatetracker every ${UPDATE_INTERVAL}s, peer number 1, chunk delay ${CHUNK_DELAY_MS_EARLY}ms"
+    show "peers/peer1/serverThreadConfig.cfg: listens on port $BASE_PEER_PORT, shared folder ./shared/"
+    if [ "$SSH_OK" = "1" ]; then
+        show "tracker computer $TRACKER_DIR/sconfig: $(on_tracker "cd '$TRACKER_DIR' && tr '\n' ' ' < sconfig" 2>/dev/null)"
+    fi
+
+    # The MD5 command, and the checksums of the two original files
+    log "MD5 command ready:  md5sum <file>"
+    log "MD5 of the originals: $SMALL_FILE $(md5sum "$PEER_ROOT/peer1/shared/$SMALL_FILE" | cut -d' ' -f1)   $LARGE_FILE $(md5sum "$PEER_ROOT/peer2/shared/$LARGE_FILE" | cut -d' ' -f1)"
+
+    # Terminals to show the peers' screens, opened in advance
+    if [ -n "$PEER_TERMINAL" ]; then
+        open_peer_windows
+    else
+        log "peer screens: open terminals and run  tail -f $PEER_ROOT/peerN/peer.log  for the peers to show (all events are echoed here as well)"
+    fi
+
+    touch "$PEER_ROOT/.prepared"
+    log "stage 1 done. During the demo: start the tracker on the tracker computer, then run  ./start_demo.sh run"
+}
+
+# ---------------------------------------------------- stage 2: the demonstration --
+ensure_tracker() {
+    if tracker_listening; then
+        log "tracker server already running on the tracker computer ($TRACKER_IP:$TRACKER_PORT)"
+        return 0
+    fi
+    if [ "$START_LOCAL_TRACKER" = "1" ]; then
+        rm -rf "$TRACKER_WORKDIR"; mkdir -p "$TRACKER_WORKDIR/shared"
+        printf '%s\n./shared/\n30\n' "$TRACKER_PORT" > "$TRACKER_WORKDIR/sconfig"
+        ( cd "$TRACKER_WORKDIR" && exec "$TRACKER_BIN" ) > "$TRACKER_WORKDIR/tracker.log" 2>&1 &
+        TRACKER_PID=$!
+        log "local tracker started (pid $TRACKER_PID); its shared folder is empty: $(ls "$TRACKER_WORKDIR/shared" | wc -l) file(s)"
+    elif [ "$SSH_OK" = "1" ]; then
+        on_tracker "test -x '$TRACKER_DIR/tracker'" \
+            || fail "no tracker program at $TRACKER_DIR/tracker on $TRACKER_SSH; copy/build the project there first (make -f makefile)"
+        on_tracker "cd '$TRACKER_DIR' && (nohup setsid ./tracker > tracker.log 2>&1 < /dev/null &)" \
+            && log "tracker started on $TRACKER_SSH (folder $TRACKER_DIR/shared)"
+    else
+        log "start the tracker on the tracker computer now (./tracker) -- waiting for it..."
+    fi
+    local i
+    for i in $(seq 1 60); do
+        sleep 1
+        tracker_listening && { log "tracker server reachable on the tracker computer ($TRACKER_IP:$TRACKER_PORT)"; return 0; }
+    done
+    fail "the tracker server did not start on $TRACKER_IP:$TRACKER_PORT within 60 s"
+}
+
+show_tracker_files() {   # the .track files the tracker created on disk
+    [ "$SSH_OK" = "1" ] || return 0
+    echo "    --- tracker files created on $TRACKER_SSH ($TRACKER_DIR/shared):"
+    on_tracker "cd '$TRACKER_DIR/shared' && for f in *.track; do echo \"    --- \$f\"; sed 's/^/    /' \"\$f\"; done" 2>/dev/null
+}
+
+stage_run() {
+    if [ ! -f "$PEER_ROOT/.prepared" ]; then
+        log "no prepared peer folders found; running stage 1 first"
+        stage_prepare
+    else
+        measure_shared_files   # stage 1 ran earlier (separate invocation)
+    fi
+    rm -f "$PEER_ROOT/.prepared"   # consumed: running again re-prepares (empty shared folders)
+
+    log "stage 2 (the demonstration): tracker on $TRACKER_IP:$TRACKER_PORT, peers on this computer ($PEER_IP)"
+    check_tracker_ssh
+    ensure_tracker
+
+    SECONDS=0
+    start_live_view
+
+    # ------------------------------------------------------------- t=0: batch 1 --
+    start_peer 1 "createtracker $SMALL_FILE $SMALL_SIZE Small_demo_file $SMALL_MD5 $PEER_IP $BASE_PEER_PORT"
+    start_peer 2 "createtracker $LARGE_FILE $LARGE_SIZE Large_demo_file $LARGE_MD5 $PEER_IP $((BASE_PEER_PORT + 1))"
+    ( sleep 2; show_tracker_files ) &
+
+    # ------------------------------------------------------------- t=0:30 etc. --
+    local get_both=( "REQ LIST" "GET $SMALL_FILE.track" "GET $LARGE_FILE.track" )
+    sleep "$BATCH2_DELAY"
+    local n
+    for n in 3 4 5 6 7 8; do start_peer "$n" "${get_both[@]}"; done
+
+    sleep $((BATCH3_DELAY - BATCH2_DELAY))
+    for n in 9 10 11 12 13; do start_peer "$n" "${get_both[@]}"; done
+
+    # Peers 1-2 must terminate after peers 9-13 start (they print "PeerN terminated")
+    log "terminating Peers 1-2; Peers 3-13 continue downloading from each other"
+    kill -TERM "${PEER_PIDS[1]}" "${PEER_PIDS[2]}" 2>/dev/null
+
+    # ------------------------------------------------------------------ results --
+    log "waiting for Peers 3-13 to complete both downloads..."
+    local deadline=$((SECONDS + 240)) done_count=0 d
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        done_count=0
+        for n in $(seq 3 "$PEER_COUNT"); do
+            d="$PEER_ROOT/peer$n/shared"
+            [ -f "$d/$SMALL_FILE" ] && [ "$(stat -c%s "$d/$SMALL_FILE")" = "$SMALL_SIZE" ] \
+            && [ -f "$d/$LARGE_FILE" ] && [ "$(stat -c%s "$d/$LARGE_FILE")" = "$LARGE_SIZE" ] \
+                && done_count=$((done_count + 1))
+        done
+        [ "$done_count" -eq $((PEER_COUNT - 2)) ] && break
+        sleep 5
+    done
+    log "peers holding both files in their shared folders: $done_count/$((PEER_COUNT - 2))"
+    log "Peer 13's shared folder:"
+    ls -l "$PEER_ROOT/peer13/shared" | sed 's/^/        /'
+
+    echo "======================================================================="
+    echo "  MD5 of the original large file (Peer 2's shared folder):  $LARGE_MD5"
+    echo "  MD5 of the large file downloaded by Peer 13:              $(md5sum "$PEER_ROOT/peer13/shared/$LARGE_FILE" 2>/dev/null | cut -d' ' -f1)"
+    echo "  MD5 of the small file downloaded by Peer 13:              $(md5sum "$PEER_ROOT/peer13/shared/$SMALL_FILE" 2>/dev/null | cut -d' ' -f1)"
+    echo "  MD5 of the original small file:                           $SMALL_MD5"
+    echo "======================================================================="
+
+    # leave peers running so their screens stay up; Ctrl-C here ends everything
+    log "demo timeline complete; press Ctrl-C to stop all peers"
+    wait
+}
+
+# ------------------------------------------------------------------ main --
+case "${1:-all}" in
+    prepare|1)      stage_prepare ;;
+    run|2)          stage_run ;;
+    all|"")         stage_prepare; echo; stage_run ;;
+    *)              fail "usage: ./start_demo.sh [prepare|run]  (no argument: both stages)" ;;
+esac
