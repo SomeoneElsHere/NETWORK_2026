@@ -1,0 +1,345 @@
+#!/usr/bin/env bash
+
+# exit with error message and -1
+function exit_with() {
+		echo "ERROR -> $1"
+		exit -1;
+}
+
+# check to make sure peers are there
+# exits with -1 on error
+function check_peers() {
+		# For each peer
+		local i
+		for i in {1..13}; do
+				# check folder and executable
+				if [[ ! -d "peer$i" ]]; then exit_with "Folder \"peer$i\" not found!"; fi
+				if [[ ! -x "peer$i/peer" ]]; then
+						exit_with "Executable \"peer$i/peer\" not found!";
+				fi
+
+				# clean and create the pipes
+				rm -f "peer$i/input" "peer$i/output"
+				mkfifo "peer$i/input"
+				# output
+				touch "peer$i/output"
+				chmod a+rw "peer$i/output"
+				if [[ ! -f "peer$i/output" ]] || [[ ! -w "peer$i/output" ]] || [[ ! -r "peer$i/output" ]]; then
+						exit_with "Could not create \"peer$i/output\"";
+				fi
+		done
+		# screen output
+		rm output
+		touch output
+		if [[ ! -f "output" ]] || [[ ! -r "output" ]] || [[ ! -w "output" ]]; then
+				exit_with "Could not create \"output\"";
+		fi
+		echo > output
+}
+
+
+# print '-' until end 
+function footer() {
+		local WIDTH liner
+		WIDTH="$(tput cols)"
+		liner=""
+		local i
+		for i in `seq 1 $WIDTH`; do liner+="-"; done 
+		echo "$liner"
+}
+
+
+# print $1 in a header
+function header() {
+		local WIDTH title
+		WIDTH="$(tput cols)"
+		title="$footer"
+		local i
+		for i in `seq 1 $(( WIDTH/2 - ${#1}/2 - 2))`; do title+="-"; done
+		title+=" $1 "
+		for i in `seq 1 $(( WIDTH/2 - ${#1}/2 - 2))`; do title+="-"; done
+		for i in `seq ${#title} $(( WIDTH - 1 ))`; do title+="-"; done
+		echo "$title" | grep --color "$1"
+		footer
+}
+
+
+# briefly show a ls of peer $1 with $2 seconds command delay
+function brief_peer_ls() {
+		echo "> ls -l peer$1"
+		sleep "1"
+		ls -l "peer$1"
+		echo
+		footer
+		sleep "$2"
+}
+
+
+#	same as above for a config file $1 with $2 delay
+function brief_peer_config() {
+		echo "> cat peer$1/config"
+		sleep "$2"
+		cat "peer$1/config"
+		echo
+		footer
+		sleep "$2"
+}
+
+
+# briefly show peer1 and peer2, then the config file of each
+function brief_peers() {
+		if [[ "$1" = "" ]]; then brief_peers 1; return; fi # fallback
+
+		# init
+		header "peers 1 and 2, and their configuration files"
+		sleep "$1"
+
+		# peer infos
+		brief_peer_ls 1 "$1"
+		brief_peer_ls 2 "$1"
+		brief_peer_config 1 "$1"
+		brief_peer_config 2 "$1"
+}
+
+
+# refresh the screen
+function refresh_main_output() {
+		#reset
+		# loop through
+		local i
+		for i in {1..13}; do
+				if [[ ! -s "peer$i/output" ]]; then continue; fi
+				header "peer$i/output"
+				cat "peer$i/output";
+				echo
+		done
+}
+
+
+# start a given peer with their own output
+# returns pid of the peer so you can kill it when the time comes
+function start_peer() {
+		# sanitize
+		if [[ `grep -E [a-zA-Z] <<< $1` != "" ]]; then return; fi
+		if [[ ! -d "peer$1" ]]; then return; fi
+
+		# make a header
+		(
+				exec
+				cd "peer$1";
+				echo "# peer$1 starting" &>>"output"
+				tail -f "./input" | "./peer" &>>"output" & # updatetrackers clutter output
+		)
+		echo "$!"
+} 
+
+
+
+# send command $2 to a peer $1
+function send_peer() {
+		if [[ `grep -E [a-zA-Z] <<< $1` != "" ]]; then return; fi
+		if [[ ! -d "peer$1" ]]; then return; fi
+		cd "peer$1"; cd - &>/dev/null
+		echo "Peer$1: $2" 
+		echo "$2" >> "peer$1/input"
+} &>> "peer$1/output"
+
+
+# get ip address, doesn't work great, never checked
+function get_ip() {
+		ip -4 a | grep inet | grep -v "127.0.0.1" | awk '{print $2}' | sed 's/\/.*//'
+}
+
+# get port from the serverThreadConfig.cfg
+function get_port() {
+		awk 'NR=2' "serverThreadConfig.cfg"
+}
+
+# get size of file $1 in bytes
+function get_size() {
+		stat --format=%s "$1"
+}
+
+# get a "createtracker $filename filesize $description md5 $ip-addr $port" for a file
+# the filename, description, and port must be supplied in $1 $2 $3
+# must cd into the directory before calling this
+function prepare_create() {
+		filename="$1"
+		filesize=`get_size shared/$1`
+		description="$2"
+		md5=`md5sum shared/$1 | awk '{print $1}'`
+		addr=`get_ip`
+		port=`get_port`
+		echo "createtracker $filename $filesize $description $md5 $addr $port"
+}
+
+function prepare_update() {
+		filename="$1"
+		filesize=`get_size shared/$1`
+		md5=`md5sum shared/$1 | awk '{print $1}'`
+		addr=`get_ip`
+		port="$2"
+		echo "updatetracker $filename.track 0 $filesize $addr $port"
+}
+
+# make a file of given size $1 megabytes and put in a peer's shared folder
+function prepare_file() {
+		# check arg1
+		if [[ `grep -E [^0-9]+ <<< "$1"` == "" ]] || [[ ! -d "peer$2/" ]]; then
+				echo "THE FUNCTION prepare_file USES DD IN THE BACK, DO NOT USE IT INCORRECT PLEASE!!" >&2
+				echo "Was about ot execute dd if=/dev/random of=./peer$2/shared bs=file_size count=1" btw >&2 
+				exit -1
+		fi
+		# make the folder
+		mkdir "peer$2/shared"
+		if [[ ! -d "peer$2/shared" ]]; then
+				echo "Could not mkdir peer$2/shared"
+		fi
+		# spray and pray
+		dd if=/dev/random of="peer$2/shared" bs="$1" count=1
+}
+
+# go through the step 1 of the demo
+function step1() {
+		# start the peers
+		peer[1]=`start_peer 1`; sleep 1
+		peer[2]=`start_peer 2`; sleep 1
+
+		# send some commands
+		send_peer 1 "REQ LIST"; sleep 1
+		send_peer 2 "REQ LIST"; sleep 1
+
+		# the main important ones
+		cd "peer1/"; cmd1=`prepare_create smol.file "template" 20201`; cd - &>/dev/null
+		cd "peer2/"; cmd2=`prepare_create big.file "template" 20202`; cd - &>/dev/null
+		send_peer 1 "$cmd1"
+		send_peer 2 "$cmd2"
+
+		# have them call GET from each other
+		sleep 2
+		send_peer 1 "REQ LIST"
+		send_peer 2 "REQ LIST"
+		sleep 2
+		send_peer 1 "GET big.file"
+		send_peer 2 "GET smol.file"
+}
+
+
+# start a peer $1, make it do "REQ LIST", 
+function step_helper() {
+		send_peer $1 "REQ LIST" 
+		sleep 0.5
+		send_peer $1 "GET smol.file" 
+		sleep 0.5
+		send_peer $1 "GET big.file" 
+}
+
+
+# start peers 3-8 and have them get the files
+function step2() {
+		# send some commands
+		for i in {3..8}; do
+				peer["$i"]=`start_peer $i` 
+				step_helper "$i" &
+		done
+}
+
+# start peers 9-13 and have them get the files AFTER closing 1-2
+function step3() {
+		# have peers 3-8 host first
+		for i in {3..8}; do
+				# the main important ones
+				cd "peer$i/"
+				cmd1=`prepare_update smol.file 2020$i` 
+				cmd2=`prepare_update big.file 2020$i`
+				cd - &>/dev/null
+				send_peer "$i" "$cmd1" 
+				send_peer "$i" "$cmd2" 
+		done
+
+		# start them
+		for i in {9..13}; do
+				peer["$i"]=`start_peer $i` 
+		done
+
+		# close peer1 and peer2
+		# TODO: replace with exit instead of kill for nathan's version
+		send_peer 1 "exit"
+		send_peer 2 "exit"
+
+		# have them follow the steps
+		for i in {9..13}; do
+				step_helper "$i" &
+		done
+
+		# finish
+		sleep 1
+}
+
+
+# init and start the program
+check_peers "1"
+echo -n > output
+#tail -f peer{1..13}/output output | grep --line-buffered -vE "<updatetracker.*succ>" 2>/dev/null & 
+tail -f peer{1..13}/output output 2>/dev/null & 
+peer=("$!")
+
+# to clean all peers on the system AND tail too
+function clean_peers() {
+		for p in "${peers[@]}"; do
+				if [[ "$p" = "" ]]; then continue; fi
+				kill "$p"
+		done
+}
+reset;
+
+
+# didn't read the instructions before automating this far
+if [[ "$1" = "show" ]]; then
+		# show ip addresses
+		header "ip addresses"
+		sleep "1"
+		echo "> ip -4 a | grep --color -E \"([0-9]+\.)+[0-9]+|$\""
+		sleep "1"
+		ip -4 a | grep --color -E "([0-9]+\.)+[0-9]+|$"
+		echo 
+		sleep "1"
+
+		# show peers and exit
+		brief_peers 
+		exit
+fi
+
+# start peers 1-2 at time 0 and have them create the files
+step1
+sleep 30
+
+# show files
+echo "> ls -l | grep -E \"[a-z0-9.]+.track$\"" >> output
+ls -l shared >> output
+
+# start peers 3-8 at 30 seconds
+step2
+sleep 5
+
+# start peers 9-13 and close 1-2 before 9-13 download at 60 seconds
+step3
+sleep 5
+
+# exit
+sleep 1
+pkill tail 2>/dev/null
+mkdir -p log
+for i in {1..13}; do
+		content="==> peer$i/output <=="
+		content+="$(cat peer$i/output)"
+		content+=$'\n\n'
+		echo content >> log/output
+		rm -f "peer$i/{input,output}"
+done
+rm -f output 
+clean_peers
+#for i in `ps aux | grep "bash $0"| grep -v grep | awk '{print $2}'`; do kill "$i"; done # I hate I had to do this with "$0"
+
+
+# TODO: free everything on <C-c> too
