@@ -23,9 +23,10 @@ using FileSegmentWorker = peer_to_peer::MTFAPeerManager::FileSegmentWorker;
 namespace peer_to_peer
 {
     ///
-    MTFAPeerManager::MTFAPeerManager(MTFileDownloader* owner) :
+    MTFAPeerManager::MTFAPeerManager(TRACKER_SENDER sender, MTFileDownloader* owner) :
         PeerManager(MAX_CONCURRENT_PEER_REQUESTS, PeerManager::DEFAULT_PEER_MANAGE_DELAY),
-        owner(owner)
+        owner(owner),
+        sender(sender)
     {}
 
     ///
@@ -181,7 +182,7 @@ namespace peer_to_peer
         if(this -> shutdown_reason != worker_shutdown_reason::SELF_FINISHED_GOOD)
         {
             if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
-            this -> segment_state.fstr -> close();
+                this -> segment_state.fstr -> close();
 
             // Delete segment since it is not completed
             if(exists(this -> segment_filename)) {
@@ -398,7 +399,7 @@ namespace peer_to_peer
     {
         vector<pair<size_t, size_t>> segments_found;
 
-        while(this -> peer_manager -> get_worker_count() > 0)
+        while(this -> peer_manager -> get_worker_count() > 0 && !segments_found.empty())
         {
             this_thread::sleep_for(1ms);
             segments_found.clear();
@@ -455,6 +456,7 @@ namespace peer_to_peer
             for(pair<size_t, size_t> segment_range : segments_found)
             {
                 _debug_print("Found segment: " + to_string(segment_range.first) + "-" + to_string(segment_range.second));
+                
             }
         }
 

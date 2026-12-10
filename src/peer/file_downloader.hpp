@@ -16,6 +16,8 @@ using namespace std;
 
 namespace peer_to_peer
 {
+    typedef op_result (*TRACKER_SENDER)(std::string message, int len);
+
     /// The maximum number of concurrent peer requests a file-assembler should be expected to handle at once
     static constexpr size_t MAX_CONCURRENT_PEER_REQUESTS = 16;
 
@@ -40,12 +42,15 @@ namespace peer_to_peer
             /// The owner of this peer manager
             MTFileDownloader* owner;
 
+            /// Hacky way
+            TRACKER_SENDER sender;
+
         public:
             /**
              * Creates a new peer manager for a file assembler
              * @param owner The file assembler that owns this peer manager
              */
-            MTFAPeerManager(MTFileDownloader* owner);
+            MTFAPeerManager(TRACKER_SENDER sender, MTFileDownloader* owner);
 
             /**
              * Attempts to open a peer connection and create a worker for a given file segment
@@ -167,7 +172,7 @@ namespace peer_to_peer
             /**
              * Creates a new multithreaded file assembler
              */
-            MTFileDownloader(TrackerFile& file_info, const string& shared_directory);
+            MTFileDownloader(Peer* peer, TrackerFile& file_info, const string& shared_directory);
 
             /**
              * Cleans up the resources used by this file assembler
