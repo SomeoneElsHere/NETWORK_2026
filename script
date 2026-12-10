@@ -140,8 +140,8 @@ function send_peer() {
 		if [[ `grep -E [a-zA-Z] <<< $1` != "" ]]; then return; fi
 		if [[ ! -d "peer$1" ]]; then return; fi
 		cd "peer$1"; cd - &>/dev/null
-		echo "Peer$1: $2" 
-		echo "$2" >> "peer$1/input"
+		echo "Peer$1: <$2>" 
+		echo "<$2>" >> "peer$1/input"
 } &>> "peer$1/output"
 
 
@@ -159,21 +159,19 @@ get_size() {
 # the filename, description, and port must be supplied in $1 $2 $3
 # must cd into the directory before calling this
 function prepare_create() {
-		cd shared
 		filename="$1"
-		filesize=`get_size $1`
+		filesize=`get_size shared/$1`
 		description="$2"
-		md5=`md5sum $1 | awk '{print $1}'`
+		md5=`md5sum shared/$1 | awk '{print $1}'`
 		addr=`get_ip`
 		port="$3"
 		echo "createtracker $filename $filesize $description $md5 $addr $port"
-		cd - &>/dev/null
 }
 
 function prepare_update() {
 		filename="$1"
-		filesize=`get_size $1`
-		md5=`md5sum $1 | awk '{print $1}'`
+		filesize=`get_size shared/$1`
+		md5=`md5sum shared/$1 | awk '{print $1}'`
 		addr=`get_ip`
 		port="$2"
 		echo "updatetracker $filename.track 0 $filesize $addr $port"
@@ -190,8 +188,8 @@ function step1() {
 		send_peer 2 "REQ LIST"; sleep 1
 
 		# the main important ones
-		cd "peer1/"; cmd1=`prepare_create music.mp4 "template" 10102`; cd - &>/dev/null
-		cd "peer2/"; cmd2=`prepare_create movie.avi "template" 10103`; cd - &>/dev/null
+		cd "peer1/"; cmd1=`prepare_create music.mp4 "template" 20202`; cd - &>/dev/null
+		cd "peer2/"; cmd2=`prepare_create movie.avi "template" 20203`; cd - &>/dev/null
 		send_peer 1 "$cmd1"; sleep 1
 		send_peer 2 "$cmd2"; sleep 1
 }
@@ -201,9 +199,9 @@ function step1() {
 function step_helper() {
 		send_peer $1 "REQ LIST"; 
 		sleep 0.5
-		send_peer $1 "GET music.mp4.track"; 
+		send_peer $1 "GET music.mp4"; 
 		sleep 0.5
-		send_peer $1 "GET movie.avi.track"; 
+		send_peer $1 "GET movie.avi"; 
 }
 
 
@@ -223,8 +221,8 @@ function step3() {
 		for i in {3..8}; do
 				# the main important ones
 				cd "peer$i/";
-				cmd1=`prepare_update movie.avi 1010$i`; 
-				cmd2=`prepare_update music.mp4 1010$i`;
+				cmd1=`prepare_update movie.avi 2020$i`; 
+				cmd2=`prepare_update music.mp4 2020$i`;
 				cd - &>/dev/null
 				send_peer "$i" "$cmd1"; sleep 1
 				send_peer "$i" "$cmd2"; sleep 1
@@ -294,14 +292,14 @@ echo "> ls -l | grep -E \"[a-z0-9.]+.track$\"" >> output
 ls -l | grep -E "[a-z0-9.]+.track$" >> output
 
 # start peers 3-8 at 30 seconds
-sleep 30 
+sleep 5
 step2
 
 # start peers 9-13 at 90 seconds
-sleep 30 #todo: change to 60 (30+60=90)
+sleep 5 #todo: change to 60 (30+60=90)
 step3
 
-sleep 90 # wait til end
+sleep 5 # wait til end
 
 # exit
 pkill tail 2>/dev/null
