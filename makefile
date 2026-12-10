@@ -20,17 +20,20 @@ copy_tracker_demo: $(TRACKER)
 .PHONY: copy_peer_demo
 copy_peer_demo: $(PEER)
 	mkdir -p peer1
-	mkdir -p peer2
-	mkdir -p peer3
 
 	cp $(PEER) -t ./peer1
-	cp ./peer1/* -t ./peer$i; \
 	cp $(wildcard $(DIR_COPY)/peer/*) -t ./peer1
-	cp ./peer1/* -t ./peer2
-	cp ./peer1/* -t ./peer3
+
 	echo $$'20201\nshared/' > peer1/serverThreadConfig.cfg
-	echo $$'20202\nshared/' > peer2/serverThreadConfig.cfg
-	echo $$'20203\nshared/' > peer3/serverThreadConfig.cfg
+	for i in 2 3 4 5 6 7 8 9 10 11 12 13 ; do \
+		cp -r peer1 "peer$$i"; \
+		echo 2020$$i > "peer$$i/serverThreadConfig.cfg"; \
+		echo "shared/" >> "peer$$i/serverThreadConfig.cfg"; \
+	done
+
+	mkdir -p peer1/shared peer2/shared
+	dd if=/dev/random of=peer1/shared/smol.file bs=1M count=1 # produce a smol file
+	dd if=/dev/random of=peer2/shared/big.file bs=1M count=2 # produce a big file
 
 # -- Default clean target --
 # --------------------------
@@ -38,10 +41,11 @@ copy_peer_demo: $(PEER)
 clean: clean_all
 	rm -f ./tracker
 	rm -f $(patsubst $(DIR_COPY)/tracker/%,./%,$(wildcard $(DIR_COPY)/tracker/*))
+	rm -f shared/*
 
-	rm -rf ./peer1
-	rm -rf ./peer2
-	rm -rf ./peer3
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 ; do \
+		rm -rf ./peer$$i; \
+	done
 
 # -- Build Targets --
 # -------------------
