@@ -24,9 +24,13 @@ copy_peer_demo: $(PEER)
 	mkdir -p peer3
 
 	cp $(PEER) -t ./peer1
+	cp ./peer1/* -t ./peer$i; \
 	cp $(wildcard $(DIR_COPY)/peer/*) -t ./peer1
 	cp ./peer1/* -t ./peer2
 	cp ./peer1/* -t ./peer3
+	echo $$'20201\nshared/' > peer1/serverThreadConfig.cfg
+	echo $$'20202\nshared/' > peer2/serverThreadConfig.cfg
+	echo $$'20203\nshared/' > peer3/serverThreadConfig.cfg
 
 # -- Default clean target --
 # --------------------------
@@ -80,11 +84,11 @@ build_peer_debug:
 .PHONY: clean_all
 clean_all: clean_tracker clean_peer
 	rm -rf $(DIR_BUILD)
-	
+
 .PHONY: clean_tracker
 clean_tracker:
 	$(MAKE) -f MF_tracker.mk clean
-	
+
 .PHONY: clean_peer
 clean_peer:
 	$(MAKE) -f MF_peer.mk clean
