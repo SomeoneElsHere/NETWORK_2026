@@ -1,6 +1,0 @@
-> ls -l | grep -E "[a-z0-9.]+.track$"
-total 8
--rw-r--r-- 1 jan jan 203 Dec 10 09:30 big.file.track
--rw-r--r-- 1 jan jan 204 Dec 10 09:30 smol.file.track
-peer1 exited
-peer2 exited

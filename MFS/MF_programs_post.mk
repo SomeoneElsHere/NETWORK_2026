@@ -8,7 +8,7 @@ COMPILE := g++ \
 			$(COMPILE_FLAGS) \
 			$(COMPILE_DEBUG_FLAGS) \
 			-c
-			
+
 LINK := g++ \
 			$(COMMON_FLAGS) \
 			$(COMMON_DEBUG_FLAGS) \

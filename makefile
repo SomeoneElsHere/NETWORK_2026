@@ -1,4 +1,4 @@
-include MF_global.mk
+include MFS/MF_global.mk
 
 TRACKER := $(DIR_BUILD)/tracker/tracker
 PEER := $(DIR_BUILD)/peer/peer
@@ -32,8 +32,8 @@ copy_peer_demo: $(PEER)
 	done
 
 	mkdir -p peer1/shared peer2/shared
-	dd if=/dev/random of=peer1/shared/smol.file bs=1M count=1 # produce a smol file
-	dd if=/dev/random of=peer2/shared/big.file bs=1M count=2 # produce a big file
+	dd if=/dev/random of=peer1/shared/smol.file bs=5K count=1 # produce a smol file
+	dd if=/dev/random of=peer2/shared/big.file bs=5K count=2  # produce a big file
 
 # -- Default clean target --
 # --------------------------
@@ -57,17 +57,17 @@ $(TRACKER): build_tracker
 
 .PHONY: build_tracker
 build_tracker:
-	$(MAKE) -f MF_tracker.mk build
+	$(MAKE) -f MFS/MF_tracker.mk build
 
 $(PEER): build_peer
 
 .PHONY: build_peer
 build_peer:
-	$(MAKE) -f MF_peer.mk build
+	$(MAKE) -f MFS/MF_peer.mk build
 
 .PHONY: build_testing
 build_testing:
-	$(MAKE) -f MF_testing.mk build DEBUG="true"
+	$(MAKE) -f MFS/MF_testing.mk build DEBUG="true"
 
 # -- Build Debug Targets --
 # -------------------------
@@ -77,11 +77,11 @@ build_all_debug: build_tracker_debug build_peer_debug
 
 .PHONY: build_tracker_debug
 build_tracker_debug:
-	$(MAKE) -f MF_tracker.mk build DEBUG="true"
+	$(MAKE) -f MFS/MF_tracker.mk build DEBUG="true"
 
 .PHONY: build_peer_debug
 build_peer_debug:
-	$(MAKE) -f MF_peer.mk build DEBUG="true"
+	$(MAKE) -f MFS/MF_peer.mk build DEBUG="true"
 
 # -- Clean Targets --
 # -------------------
@@ -91,15 +91,15 @@ clean_all: clean_tracker clean_peer
 
 .PHONY: clean_tracker
 clean_tracker:
-	$(MAKE) -f MF_tracker.mk clean
+	$(MAKE) -f MFS/MF_tracker.mk clean
 
 .PHONY: clean_peer
 clean_peer:
-	$(MAKE) -f MF_peer.mk clean
+	$(MAKE) -f MFS/MF_peer.mk clean
 
 .PHONY: clean_testing
 clean_testing:
-	$(MAKE) -f MF_testing.mk clean
+	$(MAKE) -f MFS/MF_testing.mk clean
 
 # -- Run Targets --
 # -----------------

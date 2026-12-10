@@ -1,6 +1,6 @@
-include MF_programs_pre.mk
+include MFS/MF_programs_pre.mk
 # -------------------------
 NAME := tracker
 
 # -------------------------
-include MF_programs_post.mk
+include MFS/MF_programs_post.mk

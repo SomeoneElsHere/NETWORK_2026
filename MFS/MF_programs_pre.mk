@@ -1,4 +1,4 @@
-include MF_global.mk
+include MFS/MF_global.mk
 
 NAME := nil
 CPP_VERSION := 17

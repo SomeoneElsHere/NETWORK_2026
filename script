@@ -128,7 +128,7 @@ function start_peer() {
 				exec
 				cd "peer$1";
 				echo "# peer$1 starting" &>>"output"
-				tail -f "./input" | "./peer" &>>"output" &
+				tail -f "./input" | "./peer" &>>"output" & # updatetrackers clutter output
 		)
 		echo "$!"
 } 
@@ -216,10 +216,10 @@ function step1() {
 		send_peer 2 "$cmd2"
 
 		# have them call GET from each other
-		sleep 1
+		sleep 2
 		send_peer 1 "REQ LIST"
 		send_peer 2 "REQ LIST"
-		sleep 5
+		sleep 2
 		send_peer 1 "GET big.file"
 		send_peer 2 "GET smol.file"
 }
@@ -264,10 +264,8 @@ function step3() {
 
 		# close peer1 and peer2
 		# TODO: replace with exit instead of kill for nathan's version
-		echo "peer1 exited" >> output
-		#kill "${peer[1]}"	2>/dev/null
-		echo "peer2 exited" >> output
-		#kill "${peer[2]}" 2>/dev/null
+		send_peer 1 "exit"
+		send_peer 2 "exit"
 
 		# have them follow the steps
 		for i in {9..13}; do
@@ -281,8 +279,8 @@ function step3() {
 
 # init and start the program
 check_peers "1"
-#tail -f peer{1..13}/output peer{1..13}/input 2>/dev/null & 
 echo -n > output
+#tail -f peer{1..13}/output output | grep --line-buffered -vE "<updatetracker.*succ>" 2>/dev/null & 
 tail -f peer{1..13}/output output 2>/dev/null & 
 peer=("$!")
 
@@ -322,17 +320,26 @@ ls -l shared >> output
 
 # start peers 3-8 at 30 seconds
 step2
-sleep 30
+sleep 5
 
 # start peers 9-13 and close 1-2 before 9-13 download at 60 seconds
 step3
-sleep 30 
+sleep 5
 
 # exit
-pkill tail 2>/dev/null
-for i in `ps aux | grep "bash ./script"| grep -v grep | awk '{print $2}'`; do kill "$i"; done
-clean_peers
 sleep 1
+pkill tail 2>/dev/null
+mkdir -p log
+for i in {1..13}; do
+		content="==> peer$i/output <=="
+		content+="$(cat peer$i/output)"
+		content+=$'\n\n'
+		echo content >> log/output
+		rm -f "peer$i/{input,output}"
+done
+rm -f output 
+clean_peers
+#for i in `ps aux | grep "bash $0"| grep -v grep | awk '{print $2}'`; do kill "$i"; done # I hate I had to do this with "$0"
 
 
 # TODO: free everything on <C-c> too
