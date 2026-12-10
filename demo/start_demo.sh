@@ -50,8 +50,6 @@ TRACKER_DIR="${TRACKER_DIR:-}"                 # project folder on the tracker c
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5)
 SSH_OK=0
 
-[ "$PEER_IP" = "auto" ] && PEER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-[ -z "$PEER_IP" ] && PEER_IP="127.0.0.1"
 
 # ---------------------------------------------------------------- helpers --
 log() { printf '[t+%02d:%02d] %s\n' "$((SECONDS/60))" "$((SECONDS%60))" "$*"; }
@@ -162,10 +160,36 @@ measure_shared_files() {   # sizes and MD5 checksums of the two files the seeds 
     LARGE_MD5=$(md5sum "$PEER_ROOT/peer2/shared/$LARGE_FILE" | cut -d' ' -f1)
 }
 
+resolve_addresses() {   # TRACKER_IP / PEER_IP: a value from demo.cfg, or "auto" (see demo/pick_addresses.py)
+    local tracker_addrs=""
+    if [ "$TRACKER_IP" = "auto" ]; then
+        [ "$SSH_OK" = "1" ] || fail "TRACKER_IP=auto needs the tracker computer (set TRACKER_SSH in demo.cfg), or set TRACKER_IP to the tracker computer's address"
+        tracker_addrs=$(on_tracker 'hostname -I' 2>/dev/null) || fail "cannot list the addresses of the tracker computer"
+    fi
+    eval "$(python3 pick_addresses.py --tracker-ip "$TRACKER_IP" ${tracker_addrs:+--tracker-addrs "$tracker_addrs"})" \
+        || fail "could not determine the addresses (demo/pick_addresses.py)"
+}
+
+write_peer_configs() {   # one configuration file set per peer, for the current addresses
+    local n dir chunk_delay
+    for n in $(seq 1 "$PEER_COUNT"); do
+        dir="$PEER_ROOT/peer$n"
+        # Peers 1-8 download at full speed (so both files are fully present in the
+        # swarm before peers 1-2 terminate); peers 9-13 are paced so their large-file
+        # download visibly exceeds 1 minute 20 seconds.
+        if [ "$n" -ge "$BATCH3_START" ]; then chunk_delay="$CHUNK_DELAY_MS_LATE"; else chunk_delay="$CHUNK_DELAY_MS_EARLY"; fi
+        mkdir -p "$dir/shared"
+        printf '%s\n%s\n%s\n%s\n%s\n' \
+            "$TRACKER_PORT" "$TRACKER_IP" "$UPDATE_INTERVAL" "$n" "$chunk_delay" > "$dir/clientThreadConfig.cfg"
+        printf '%s\n./shared/\n' "$((BASE_PEER_PORT + n - 1))" > "$dir/serverThreadConfig.cfg"
+    done
+}
+
 # ------------------------------------------------- stage 1: before your turn --
 stage_prepare() {
     log "stage 1 (before your turn): preparing the peer computer for the demonstration"
     check_tracker_ssh
+    resolve_addresses
 
     # Build the programs with the makefile (no-op when already up to date)
     ( cd .. && make build_all >/dev/null ) || fail "build failed; run 'make build_all' in the project folder and check the errors"
@@ -207,18 +231,7 @@ stage_prepare() {
     # Peer folders: configuration files, and only the files the seeds share
     rm -rf "$PEER_ROOT"
     mkdir -p "$PEER_ROOT"
-    local dir chunk_delay
-    for n in $(seq 1 "$PEER_COUNT"); do
-        dir="$PEER_ROOT/peer$n"
-        # Peers 1-8 download at full speed (so both files are fully present in the
-        # swarm before peers 1-2 terminate); peers 9-13 are paced so their large-file
-        # download visibly exceeds 1 minute 20 seconds.
-        if [ "$n" -ge "$BATCH3_START" ]; then chunk_delay="$CHUNK_DELAY_MS_LATE"; else chunk_delay="$CHUNK_DELAY_MS_EARLY"; fi
-        mkdir -p "$dir/shared"
-        printf '%s\n%s\n%s\n%s\n%s\n' \
-            "$TRACKER_PORT" "$TRACKER_IP" "$UPDATE_INTERVAL" "$n" "$chunk_delay" > "$dir/clientThreadConfig.cfg"
-        printf '%s\n./shared/\n' "$((BASE_PEER_PORT + n - 1))" > "$dir/serverThreadConfig.cfg"
-    done
+    write_peer_configs
     dd if=/dev/urandom of="$PEER_ROOT/peer1/shared/$SMALL_FILE" bs=1024 count="$SMALL_FILE_KB" status=none
     dd if=/dev/urandom of="$PEER_ROOT/peer2/shared/$LARGE_FILE" bs=1M count="$LARGE_FILE_MB" status=none
     measure_shared_files
@@ -242,7 +255,7 @@ stage_prepare() {
     fi
 
     touch "$PEER_ROOT/.prepared"
-    log "stage 1 done. During the demo: start the tracker on the tracker computer, then run  ./start_demo.sh run  and press a key to start"
+    log "stage 1 done (addresses are chosen again by 'run', in case the network changed). During the demo: start the tracker on the tracker computer, then run  ./start_demo.sh run  and press a key to start"
 }
 
 # ---------------------------------------------------- stage 2: the demonstration --
@@ -298,8 +311,10 @@ stage_run() {
     fi
     rm -f "$PEER_ROOT/.prepared"   # consumed: running again re-prepares (empty shared folders)
 
-    log "stage 2 (the demonstration): tracker on $TRACKER_IP:$TRACKER_PORT, peers on this computer ($PEER_IP)"
     check_tracker_ssh
+    resolve_addresses
+    write_peer_configs   # the network may have changed since stage 1 (a phone hotspot re-addresses machines)
+    log "stage 2 (the demonstration): tracker on $TRACKER_IP:$TRACKER_PORT, peers on this computer ($PEER_IP)"
     ensure_tracker
     wait_for_start
 

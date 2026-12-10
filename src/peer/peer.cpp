@@ -18,6 +18,7 @@
 #include <sstream>
 
 // Unix Specification
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -113,9 +114,37 @@ namespace peer_to_peer
         if(!this -> server_config.has_value() || this -> own_ip.empty())
             return;
 
-        this -> send_to_tracker_locked(
+        // Never blocking: a slow tracker link must not hold up the download that just completed a segment
+        this -> try_announce_to_tracker(
             "<updatetracker " + filename + " 0 " + to_string(end_byte)
             + " " + this -> own_ip + " " + to_string(this -> server_config -> port) + ">\n");
+    }
+
+    ///
+    void Peer::try_announce_to_tracker(const string& message)
+    {
+        // Another thread sending (it may be blocked on a slow link): this announcement is dropped
+        unique_lock<mutex> guard(this -> tracker_send_mutex, try_to_lock);
+        if(!guard.owns_lock())
+            return;
+
+        int sockfd = this -> tracker_socket_fd;
+        if(sockfd < 0)
+            return;
+
+        // Bytes still waiting in the socket's send queue: the previous announcement has not
+        // left for the tracker server yet, so the link is congested and this one is dropped
+        int queued = 0;
+        if(ioctl(sockfd, SIOCOUTQ, &queued) != 0 || queued > 0)
+        {
+            _debug_print("Announcement to the tracker server dropped (link busy).");
+            return;
+        }
+
+        // With an empty queue the short message is accepted in full without blocking
+        ssize_t sent = send(sockfd, message.c_str(), message.length(), MSG_NOSIGNAL | MSG_DONTWAIT);
+        if(sent < 0)
+            _debug_print("Announcement to the tracker server failed. Error code " + to_string(errno) + ".");
     }
 
     ///

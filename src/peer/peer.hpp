@@ -152,6 +152,16 @@ namespace peer_to_peer
              */
             void update_timer_loop();
 
+        private:
+            /**
+             * Sends an announcement (an automatic updatetracker message) to the tracker server without
+             * ever blocking. When the previous announcement has not left for the tracker server yet
+             * (slow link) or another thread is sending, the new one is dropped: announcements are
+             * cumulative ("bytes 0 to N"), so the next announcement or the periodic refresh carries the news.
+             * @param message The protocol message to send (including < > and newline)
+             */
+            void try_announce_to_tracker(const string& message);
+
         public:
             /**
              * Determines whether this peer is still listening for messages from the tracker

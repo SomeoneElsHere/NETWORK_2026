@@ -80,7 +80,9 @@ A peer that is given a `GET` for a tracker file verifies the tracker file's MD5,
 
 `demo/start_demo.sh` runs the demonstration in two stages, the way the demonstration guidelines are laid out.
 The tracker runs on one computer and all 13 peers on another; every value (addresses, timing, file sizes)
-is in `demo/demo.cfg`.
+is in `demo/demo.cfg`. With `TRACKER_IP=auto` and `PEER_IP=auto` (the default) stage 1 picks the tracker computer's
+address on the network both computers share (a phone hotspot or a LAN; `demo/pick_addresses.py`), or its
+Tailscale address when there is no shared network, and writes it into every peer's configuration.
 
 **Stage 1 — before your turn** (not part of the 5 minutes), on the peer computer:
 
@@ -140,6 +142,9 @@ performs both stages back to back.
   shared file in order, so the file is always a valid prefix of the original; the tracker is told about
   the new prefix after every complete segment. Incomplete downloads keep their cached tracker file and
   part files (`<file>.part_<start>`) and resume from the first missing byte.
+* After every completed segment the peer announces the part of the file it now holds with `updatetracker`.
+  These announcements never block the download: they are sent without waiting (a pending announcement means
+  the tracker link is busy, and the next one -- or the periodic refresh -- carries the newer information).
 * Peer-to-peer chunk requests use `<GET filename start end>` (end exclusive) and are answered with the
   raw bytes, or `<GET fail>` / `<GET invalid>`; a request larger than 1024 bytes is refused.
 

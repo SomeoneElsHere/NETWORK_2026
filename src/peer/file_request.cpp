@@ -144,41 +144,46 @@ namespace peer_to_peer
     ///
     void MTFileAssembler::commit_completed_segments()
     {
-        lock_guard<mutex> guard(this -> commit_mutex);
-
-        const size_t filesize = this -> file_info.get_filesize();
-        while(this -> commit_mark < filesize)
+        const unsigned long long mark_before = this -> commit_mark;
         {
-            size_t seg_end = min(this -> commit_mark + (unsigned long long)SEGMENT_SIZE, (unsigned long long)filesize);
-            string part_path = this -> shared_directory + "/" + this -> file_info.get_filename()
-                             + ".part_" + to_string(this -> commit_mark);
+            lock_guard<mutex> guard(this -> commit_mutex);
 
-            // Only a complete part file may be committed
-            std::error_code ec;
-            if(!filesystem::exists(part_path, ec) || filesystem::file_size(part_path, ec) != seg_end - commit_mark)
-                break;
-
-            if(!this -> dest.is_open())
+            const size_t filesize = this -> file_info.get_filesize();
+            while(this -> commit_mark < filesize)
             {
-                this -> dest.open(this -> shared_directory + "/" + this -> file_info.get_filename(),
-                                  ios::binary | ios::app);
-                if(!this -> dest.is_open())
+                size_t seg_end = min(this -> commit_mark + (unsigned long long)SEGMENT_SIZE, (unsigned long long)filesize);
+                string part_path = this -> shared_directory + "/" + this -> file_info.get_filename()
+                                 + ".part_" + to_string(this -> commit_mark);
+
+                // Only a complete part file may be committed
+                std::error_code ec;
+                if(!filesystem::exists(part_path, ec) || filesystem::file_size(part_path, ec) != seg_end - commit_mark)
                     break;
+
+                if(!this -> dest.is_open())
+                {
+                    this -> dest.open(this -> shared_directory + "/" + this -> file_info.get_filename(),
+                                      ios::binary | ios::app);
+                    if(!this -> dest.is_open())
+                        break;
+                }
+
+                ifstream part(part_path, ios::binary);
+                this -> dest << part.rdbuf();
+                this -> dest.flush();
+                part.close();
+                filesystem::remove(part_path);
+
+                this -> commit_mark = seg_end;
             }
-
-            ifstream part(part_path, ios::binary);
-            this -> dest << part.rdbuf();
-            this -> dest.flush();
-            part.close();
-            filesystem::remove(part_path);
-
-            this -> commit_mark = seg_end;
-
-            // Only after a complete segment is committed does the peer update its
-            // record and tell the tracker server it has this part of the file
-            if(this -> on_prefix_growth != nullptr)
-                this -> on_prefix_growth(this -> commit_mark);
         }
+
+        // Only after a complete segment is committed does the peer update its
+        // record and tell the tracker server it has this part of the file. The
+        // announcement is made outside the lock, so a slow tracker server can
+        // never hold up the download threads.
+        if(this -> commit_mark > mark_before && this -> on_prefix_growth != nullptr)
+            this -> on_prefix_growth(this -> commit_mark);
     }
 
     ///
@@ -307,7 +312,9 @@ namespace peer_to_peer
                 worker.join();
         }
 
-        // -- Step 6: retry failed segments sequentially, against every covering peer (newest first) --
+        // -- Step 6: retry failed segments against every covering peer (newest first).
+        //            One connection to a serving peer is kept while it works, instead of a new
+        //            connection per segment, which would overload the serving peers' listen queues --
         size_t retries_without_progress = 0;
         while(!failed_segments.empty() && retries_without_progress < 2)
         {
@@ -315,6 +322,17 @@ namespace peer_to_peer
             failed_mutex.lock();
             retry_segments.swap(failed_segments);
             failed_mutex.unlock();
+
+            const PeerInfo* connected_peer = nullptr;
+            int sockfd = -1;
+            string peer_str;
+            auto drop_connection = [&connected_peer, &sockfd]()
+            {
+                if(sockfd >= 0)
+                    close(sockfd);
+                sockfd = -1;
+                connected_peer = nullptr;
+            };
 
             size_t recovered = 0;
             for(const file_segment_info& segment : retry_segments)
@@ -325,19 +343,26 @@ namespace peer_to_peer
                     if(peer.start_byte > segment.start_byte || peer.end_byte < segment.end_byte)
                         continue; // this peer does not have this segment
 
-                    sockaddr_in peer_addr;
-                    if(!try_create_socket_address((uint16_t)peer.port, peer.addr, &peer_addr, nullptr))
-                        continue;
+                    if(connected_peer == nullptr || connected_peer -> get_identity() != peer.get_identity())
+                    {
+                        drop_connection();
+                        sockaddr_in peer_addr;
+                        if(!try_create_socket_address((uint16_t)peer.port, peer.addr, &peer_addr, nullptr))
+                            continue;
+                        sockfd = try_connect_with_timeout(peer_addr, nullptr);
+                        if(sockfd < 0)
+                        {
+                            sockfd = -1;
+                            continue;
+                        }
+                        connected_peer = &peer;
+                        peer_str = peer.addr + ":" + to_string(peer.port);
+                    }
 
-                    int sockfd = try_connect_with_timeout(peer_addr, nullptr);
-                    if(sockfd < 0)
-                        continue;
-
-                    string peer_str = peer.addr + ":" + to_string(peer.port);
                     downloaded = this -> try_download_segment(sockfd, segment, peer_str);
-                    close(sockfd);
                     if(downloaded)
                         break;
+                    drop_connection(); // this connection can no longer be trusted; try the next covering peer
                 }
 
                 if(downloaded)
@@ -349,6 +374,7 @@ namespace peer_to_peer
                     failed_mutex.unlock();
                 }
             }
+            drop_connection();
 
             retries_without_progress = (recovered == 0) ? retries_without_progress + 1 : 0;
         }
