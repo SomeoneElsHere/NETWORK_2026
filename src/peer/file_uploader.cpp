@@ -5,9 +5,10 @@
 #include "util/networking/peer_manager.hpp"
 #include "util/networking/peer_worker.hpp"
 #include "util/protocol/commands.hpp"
+#include "util/strings.hpp"
 
 // C++ Standard Library
-#include <chrono>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -55,15 +56,8 @@ namespace peer_to_peer
 
     ///
     string FileUploadWorker::get_shared_filename(string filename) {
-        string full_filename = filename;
         string shared_dir = this -> get_manager() -> shared_directory;
-        if(!shared_dir.empty())
-        {
-            if(shared_dir[shared_dir.length() - 1] != '/')
-                shared_dir += '/';
-            full_filename = shared_dir + filename;
-        }
-        return full_filename;
+        return concat_directory(shared_dir, filename);
     }
 
     ///

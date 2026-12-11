@@ -64,7 +64,7 @@ namespace peer_to_peer
 
         this -> killswitch.store(false);
 
-        delete[] this -> connected_peers;
+        checked_array_delete(this -> connected_peers);
     }
 
     ///
@@ -111,8 +111,7 @@ namespace peer_to_peer
                         // Use mutex to prevent access from main thread
                         
                         _debug_print("Clearing peer data for slot " + to_string(i) + ".");
-                        delete peer_worker;
-                        peer_worker = nullptr;
+                        checked_delete(peer_worker);
                         connected_peers[i] = nullopt;
 
                         // Update next peer slot if a lower one is available
@@ -405,8 +404,7 @@ namespace peer_to_peer
         // Delete peer connection data and free slot
         
         _debug_print("Clearing peer data for slot " + to_string(peer_index) + ".");
-        delete peer_worker;
-        peer_worker = nullptr;
+        checked_delete(peer_worker);
         connected_peers[peer_index] = nullopt;
 
         // Update next peer slot if a lower one is available

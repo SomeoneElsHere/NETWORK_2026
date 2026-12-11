@@ -8,6 +8,7 @@
 #include "util/protocol/tracker_files.hpp"
 #include "util/md5.hpp"
 #include "util/misc.hpp"
+#include "util/strings.hpp"
 
 // C++ Standard Library
 #include <filesystem>
@@ -58,15 +59,8 @@ namespace peer_to_peer
 
     ///
     string TrackerWorker::get_shared_filename(string filename) {
-        string full_filename = filename;
         string shared_dir = this -> get_manager() -> shared_directory;
-        if(!shared_dir.empty())
-        {
-            if(shared_dir[shared_dir.length() - 1] != '/')
-                shared_dir += '/';
-            full_filename = shared_dir + filename;
-        }
-        return full_filename;
+        return concat_directory(shared_dir, filename);
     }
 
     ///

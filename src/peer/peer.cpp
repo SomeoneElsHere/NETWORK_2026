@@ -10,12 +10,13 @@
 #include "util/core.hpp"
 #include "util/misc.hpp"
 #include "util/protocol/tracker_files.hpp"
-#include "util/strings.hpp"
 
 // C++ Standard Library
+#include <fstream>
 #include <iostream>
 
 // Unix Specification
+#include <stdexcept>
 #include <thread>
 #include <unistd.h>
 
@@ -80,9 +81,9 @@ namespace peer_to_peer
                     vary_result = state.msg_queue.try_dequeue_command(&cmd_inst);
                     if(vary_result <= 0)
                     {
-                        _debug_print("Where item?");
-                        terminated = true;
-                        break;
+                        _debug_print("No item found.");
+                        state.reset();
+                        continue;
                     }
 
                     // <REP LIST END>
@@ -93,8 +94,8 @@ namespace peer_to_peer
                             if(state.mode_step != state.mode_stepcount)
                             {
                                 _debug_print("Not enough tracker items.");
-                                terminated = true;
-                                break;
+                                state.reset();
+                                continue;
                             }
                             else
                                 cout << cmd_inst.as_string() << endl;
@@ -115,9 +116,9 @@ namespace peer_to_peer
                     vary_result = state.msg_queue.try_dequeue_message(&message);
                     if(vary_result <= 0)
                     {
-                        _debug_print("Where tracker data?");
-                        terminated = true;
-                        break;
+                        _debug_print("Tracker data not found.");
+                        state.reset();
+                        continue;
                     }
 
                     bool is_end = false;
@@ -133,8 +134,8 @@ namespace peer_to_peer
                         if(!TrackerFile::try_parse_from_stream(tf_str, &tf_obj))
                         {
                             _debug_print("Tracker file could not be parsed.");
-                            terminated = true;
-                            break;
+                            state.reset();
+                            continue;
                         }
                         state.content = tf_contents;
                         state.tf_info = tf_obj;
@@ -150,8 +151,8 @@ namespace peer_to_peer
                             valid_md5(cmd_inst.arguments[2])))
                         {
                             _debug_print("Invalid GET END format.");
-                            terminated = true;
-                            break;
+                            state.reset();
+                            continue;
                         }
 
                         string tf_md5 = md5_of_string(state.content);
@@ -159,8 +160,8 @@ namespace peer_to_peer
                         if(tf_md5 != cmd_inst.arguments[2])
                         {
                             _debug_print("MD5 hashes don't match. (Expected '" + cmd_inst.arguments[3] + "', but actual hash was '" + tf_md5 + "'.");
-                            terminated = true;
-                            break;
+                            state.reset();
+                            continue;
                         }
 
                         // Cache tracker file ASAP
@@ -168,12 +169,12 @@ namespace peer_to_peer
                         if(!tf_out_str.is_open())
                         {
                             _debug_print("Could not open cached tracker file for writing.");
-                            terminated = true;
+                            state.reset();
                         }
                         else if(!state.tf_info.value().try_write_to_stream(tf_out_str))
                         {
                             _debug_print("Could not write cached tracker file.");
-                            terminated = true;
+                            state.reset();
                             tf_out_str.close();
                         }
                         else
@@ -181,11 +182,7 @@ namespace peer_to_peer
                             tf_out_str.close();
 
                             this -> downloader = new MTFileDownloader(state.tf_info.value(), this -> server_config.shared_directory);
-                            if(!this -> downloader -> start_download())
-                            {
-                                delete this -> downloader;
-                            }
-                            else
+                            if(this -> downloader -> start_download())
                             {
                                 _debug_print("Begin file assembly!");
 
@@ -195,7 +192,7 @@ namespace peer_to_peer
                                 }
                             }
 
-                            delete this -> downloader;
+                            checked_delete(this -> downloader);
                         }
                     }
                     else
@@ -211,9 +208,9 @@ namespace peer_to_peer
                 vary_result = state.msg_queue.try_dequeue_command(&cmd_inst);
                 if(vary_result <= 0)
                 {
-                    _debug_print("Where command?");
-                    terminated = true;
-                    break;
+                    _debug_print("Command not found or formatted improperly.");
+                    state.reset();
+                    continue;
                 }
                 
                 _debug_print(cmd_inst.as_string());
@@ -226,8 +223,15 @@ namespace peer_to_peer
                     if(cmd_inst.arguments[0] == "LIST")
                     {
                         state.mode = COMMAND_REQ_LIST;
-                        state.mode_stepcount = stoi(cmd_inst.arguments[1]);
-                        invalid_command = false;
+                        try
+                        {
+                            state.mode_stepcount = stoi(cmd_inst.arguments[1]);
+                            invalid_command = false;
+                        }
+                        catch(std::invalid_argument)
+                        {
+                            invalid_command = true;
+                        }
                     }
                     // <REP GET BEGIN>
                     else if(cmd_inst.arguments[0] == COMMAND_GET && cmd_inst.arguments[1] == "BEGIN")
@@ -250,144 +254,9 @@ namespace peer_to_peer
                 if(invalid_command)
                 {
                     _debug_print("Invalid command.");
-                    terminated = true;
-                    break;
+                    continue;
                 }
             }
-
-            //vector<string> resp_args;
-            //if(str_to_args(message, resp_args) && !resp_args.empty() && resp_args[0] == "REP")
-            //{
-            //    // LIST Response
-            //    if(resp_args[1] == "LIST")
-            //    {
-            //        int tf_count = stoi(resp_args[2]);
-            //        _debug_print("Will receive " + resp_args[2] + " tracker files.");
-//
-            //        
-            //        while(tf_count > 0)
-            //        {
-            //            if(!msg_queue.try_dequeue_message(&message))
-            //            {
-            //                state = true;
-            //                //_debug_print("Connection suddenly terminated in the middle of list request.");
-            //                //terminated = true;
-            //                break;
-            //            }
-            //            
-            //            cout << encapsulate(message);
-            //            // Anything else to do after receiving a tracker file listing?
-            //        }
-//
-            //        // <REP LIST END>
-            //        if(!terminated)
-            //        {
-            //            if(!msg_queue.try_dequeue_message(&message))
-            //            {
-            //                state = true;
-            //                //_debug_print("Connection suddenly terminated in the middle of list request.");
-            //                //terminated = true;
-            //            }
-            //            //else if(!decapsulate(full_message))
-            //            //{
-            //            //    _debug_print("Not encapsulated.");
-            //            //    terminated = true;
-            //            //}
-            //            else if(message != (COMMAND_RESPONSE_PREFIX + "LIST END"))
-            //            {
-            //                _debug_print("Final list item incorrect.");
-            //                terminated = true;
-            //            }
-            //        }
-//
-            //    }
-            //    // GET Response
-            //    else if(resp_args[1] == COMMAND_GET)
-            //    {
-            //        if(resp_args[2] != "BEGIN")
-            //        {
-            //            _debug_print("Not a BEGIN.");
-            //            terminated = true;
-            //        }
-            //        else if(!msg_queue.try_dequeue_message(&message))
-            //            state = true;
-            //        else
-            //        {
-            //            string tf_contents = message;
-            //            message = string();
-            //            cout << encapsulate(tf_contents);
-            //            istringstream tf_str(tf_contents);
-            //            TrackerFile tf_obj;
-            //            if(!TrackerFile::try_parse_from_stream(tf_str, &tf_obj))
-            //            {
-            //                _debug_print("Tracker file could not be parsed.");
-            //                terminated = true;
-            //            }
-//
-            //            if(msg_queue.try_dequeue_message(&message))
-            //            {
-            //                if(!str_to_args(message, resp_args) || resp_args.size() != 4)
-            //                {
-            //                    _debug_print("Invalid END arguments.");
-            //                    terminated = true;
-            //                }
-            //                else if(resp_args[0] != "REP" || resp_args[1] != "GET" || resp_args[2] != "END")
-            //                {
-            //                    _debug_print("Response must begin with 'REP GET END'");
-            //                    terminated = true;
-            //                }
-//
-            //                cout << encapsulate(message);
-//
-            //                string tf_md5 = md5_of_string(tf_contents);
-            //                if(tf_md5 != resp_args[3])
-            //                {
-            //                    _debug_print("MD5 hashes don't match. (Expected '" + resp_args[3] + "', but actual hash was '" + tf_md5 + "'.");
-            //                    terminated = true;
-            //                }
-//
-            //                // Cache tracker file ASAP
-            //                ofstream tf_out_str(tf_obj.get_tracker_filename(nullopt));
-            //                if(!tf_out_str.is_open())
-            //                {
-            //                    _debug_print("Could not open cached tracker file for writing.");
-            //                    terminated = true;
-            //                }
-            //                else if(!tf_obj.try_write_to_stream(tf_out_str))
-            //                {
-            //                    _debug_print("Could not write cached tracker file.");
-            //                    terminated = true;
-            //                    tf_out_str.close();
-            //                }
-            //                else
-            //                {
-            //                    tf_out_str.close();
-//
-            //                    this -> downloader = new MTFileDownloader(tf_obj, this -> server_config.shared_directory);
-            //                    if(!this -> downloader -> start_download())
-            //                    {
-            //                        delete this -> downloader;
-            //                    }
-//
-            //                    _debug_print("Begin file assembly!");
-//
-            //                    while(this -> downloader->peer_manager -> get_worker_count() > 0)
-            //                    {
-            //                        this_thread::sleep_for(5ms);
-            //                    }
-//
-            //                    delete this -> downloader;
-            //                }
-            //            }
-            //            else
-            //                state = true;
-            //        }
-            //    }
-            //}
-            //else if(resp_args[0] == "createtracker" || resp_args[1] == "updatetracker")
-            //{
-            //    // Nothing to do.
-            //}
         }
     }
 
@@ -507,29 +376,15 @@ namespace peer_to_peer
             return op_result::success;
 
         // Shared directory must exist
-        if(exists(this -> server_config.shared_directory))
-        {
-            if(!is_directory(this -> server_config.shared_directory))
-            {
-                _debug_print("An entry for '"+ this -> server_config.shared_directory +"' exists, but it is not a directory.");
-                return op_result::failure_no_error;
-            }
-        }
-        else {
-            _debug_print("'" + this -> server_config.shared_directory + "' does not exist. Attempting to create it...");
-            if(!create_directory(this -> server_config.shared_directory))
-            {
-                _debug_print("Failed to create directory.");
-                return op_result::failure_no_error;
-            }
-        }
+        if(!try_exists_or_create_directory(this -> server_config.shared_directory))
+            return op_result::failure_no_error;
 
         this -> uploader = new MTUploadPeerManager(this -> server_config.shared_directory);
-        this -> uploader->start_managing();
+        this -> uploader -> start_managing();
         if(!this -> uploader -> try_listen_for_peers(this -> server_config.port, &error_handler))
         {
             this -> uploader -> stop_listening();
-            delete this -> uploader;
+            checked_delete(this -> uploader);
             return op_result::failure_no_error;
         }
 
@@ -560,17 +415,9 @@ namespace peer_to_peer
         }
 
         // Close file downloader
-        if(this -> downloader != nullptr)
-        {
-            delete this -> downloader;
-            this -> downloader = nullptr;
-        }
+        checked_delete(this -> downloader);
 
         // Close file uploader
-        if(this -> uploader != nullptr)
-        {
-            delete this -> uploader;
-            this -> uploader = nullptr;
-        }
+        checked_delete(this -> uploader);
     }
 }

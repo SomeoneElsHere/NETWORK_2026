@@ -1,10 +1,8 @@
 #include "file_segmentation.hpp"
 
 #include "util/core.hpp"
-#include "util/misc.hpp"
 
 // C++ Standard Library
-#include <istream>
 #include <ostream>
 #include <fstream>
 
@@ -17,14 +15,6 @@ using namespace std;
 
 namespace peer_to_peer
 {
-    ///
-    string file_segment_info::get_shared_path(const string& shared_directory) const
-    {
-        if(shared_directory.empty())
-            return this -> filename;
-        return shared_directory + "/" + this -> filename;
-    }
-
     ///
     size_t file_segment_info::total_bytes() const { return this -> end_byte - this -> start_byte; }
 
@@ -59,7 +49,7 @@ namespace peer_to_peer
     { this -> chunk_buffer = new char[MAX_CHUNK_SIZE]; }
 
     ///
-    file_segment_state::~file_segment_state() { delete[] this -> chunk_buffer; }
+    file_segment_state::~file_segment_state() { checked_array_delete(this -> chunk_buffer); }
 
     ///
     void file_segment_state::clear_buffer() { fill_n(this -> chunk_buffer, MAX_CHUNK_SIZE, '\0'); }

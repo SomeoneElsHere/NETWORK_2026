@@ -1,16 +1,7 @@
 #pragma once
 
-#include "util/core.hpp"
-#include "util/networking/file_segmentation.hpp"
 #include "util/networking/peer_manager.hpp"
 #include "util/networking/peer_worker.hpp"
-#include "util/protocol/commands.hpp"
-#include "util/protocol/tracker_files.hpp"
-
-#include <fstream>
-#include <mutex>
-#include <sstream>
-#include <thread>
 
 using namespace std;
 

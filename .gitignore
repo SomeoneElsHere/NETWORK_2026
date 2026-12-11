@@ -493,9 +493,7 @@ flycheck_*.el
 *.ccls
 
 # make
-/peer1/*
-/peer2/*
-/peer3/*
+/peer*/*
 
 /tracker
 /sconfig

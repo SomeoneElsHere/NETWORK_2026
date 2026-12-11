@@ -2,13 +2,13 @@
 
 #include "tracker/config.hpp"
 #include "tracker/tracker_worker.hpp"
+#include "util/core.hpp"
 #include "util/networking/misc.hpp"
 #include "util/networking/peer_manager.hpp"
 #include "util/networking/peer_worker.hpp"
 #include "util/misc.hpp"
 
 // C++ Standard Library
-#include <filesystem>
 #include <netinet/in.h>
 #include <optional>
 #include <string>
@@ -65,12 +65,7 @@ namespace peer_to_peer
     Tracker::~Tracker()
     {
         this -> close_server();
-
-        if(this -> peer_manager != nullptr)
-        {
-            delete this -> peer_manager;
-            this -> peer_manager = nullptr;
-        }
+        checked_delete(this -> peer_manager);
     }
 
     ///
@@ -84,22 +79,7 @@ namespace peer_to_peer
     bool Tracker::try_init()
     {
         // Shared directory must exist
-        if(exists(this -> tracker_config.shared_directory))
-        {
-            if(!is_directory(this -> tracker_config.shared_directory))
-            {
-                _debug_print("An entry for '"+ this -> tracker_config.shared_directory +"' exists, but it is not a directory.");
-                return false;
-            }
-        }
-        else {
-            _debug_print("'" + this -> tracker_config.shared_directory + "' does not exist. Attempting to create it...");
-            if(!create_directory(this -> tracker_config.shared_directory))
-            {
-                _debug_print("Failed to create directory.");
-                return false;
-            }
-        }
+        
 
         // Initialize peer manager
         this -> peer_manager = new TrackerPeerManager(this -> tracker_config);
@@ -127,10 +107,7 @@ namespace peer_to_peer
             return;
 
         _debug_print("Closing tracker server...");
-        
-        delete this -> peer_manager;
-        this -> peer_manager = nullptr;
-
+        checked_delete(this -> peer_manager);
         _debug_print("Tracking server closed.");
     }
 }

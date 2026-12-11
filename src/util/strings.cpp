@@ -1,6 +1,7 @@
 #include "strings.hpp"
 
 #include <cinttypes>
+#include <ostream>
 
 using namespace std;
 
@@ -17,6 +18,18 @@ namespace peer_to_peer
     {
         if(!str.empty())
             dest_stream.write(str.c_str(), str.length());
+    }
+
+    ///
+    string concat_directory(const string &directory, const string &filename)
+    {
+        if(directory.empty())
+            return filename;
+        string full_fname = filename;
+        if(directory[directory.length() - 1] != '/')
+            full_fname = '/' + full_fname;
+        full_fname = directory + full_fname;
+        return full_fname;
     }
 
     /* Adapted from Jankatay's "util.hpp" */

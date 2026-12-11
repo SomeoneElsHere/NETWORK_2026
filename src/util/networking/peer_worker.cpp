@@ -1,6 +1,6 @@
 #include "peer_worker.hpp"
 
-#include "util/networking/misc.hpp"
+#include "util/core.hpp"
 #include "util/misc.hpp"
 #include "util/networking/peer_manager.hpp"
 
@@ -46,7 +46,7 @@ namespace peer_to_peer
         }
         this -> wait_for_completion();
 
-        delete this -> lock;
+        checked_delete(this -> lock);
 
         if(this -> message_buffer != nullptr)
             delete[] this -> message_buffer;

@@ -7,7 +7,6 @@
 #include "util/protocol/commands.hpp"
 #include "util/protocol/tracker_files.hpp"
 
-#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -193,6 +192,14 @@ namespace peer_to_peer
             bool is_working();
         
         private:
+            /**
+             * Generates a segment filename for the file being downloaded using a given byte range
+             * @param start_byte The position in the file the segment's coverage starts
+             * @param end_byte The position in the file the segment's coverage ends
+             * @return A filename that can be used to store the segment
+             */
+            string get_temp_segment_filename(size_t start_byte, size_t end_byte);
+
             /**
              * Thread function for waiting for file segments to be downloaded so that they may be assembled
              */

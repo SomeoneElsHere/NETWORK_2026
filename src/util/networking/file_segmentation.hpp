@@ -2,8 +2,6 @@
 
 #include "util/core.hpp"
 
-#include <istream>
-
 using namespace std;
 
 namespace peer_to_peer
@@ -27,13 +25,6 @@ namespace peer_to_peer
 
         /// The byte within the file this segment stops covering before
         size_t end_byte;
-
-        /**
-         * Concatenates a shared directory path with the segment's source filename
-         * @param shared_directory The directory that would store the full file
-         * @return A string representing the full path that could be used to store the full file this segment belongs to
-         */
-        string get_shared_path(const string& shared_directory) const;
 
         /**
          * Calculates the number of bytes covered by this segment

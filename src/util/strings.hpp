@@ -1,7 +1,6 @@
 #pragma once
 
 #include <ctime>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -15,6 +14,14 @@ namespace peer_to_peer
      * @param str A reference to the string to be written
      */
     void write_string_to(ostream& dest_stream, const string& str);
+
+    /**
+     * Concatenates a directory path and a filename, minding if the directory includes a slash at the end
+     * @param directory A reference to the string representing the directory
+     * @param filename A reference to the string representing the filename
+     * @return A string containing the combined file path
+     */
+    string concat_directory(const string& directory, const string& filename);
 
     /* Adapted from Jankatay's "util.hpp" */
     

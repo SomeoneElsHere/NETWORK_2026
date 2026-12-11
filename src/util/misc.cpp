@@ -1,5 +1,6 @@
 #include "misc.hpp"
 
+#include <filesystem>
 #include <mutex>
 
 #ifdef DEBUG_PRINT
@@ -7,6 +8,7 @@
 #endif
 
 using namespace std;
+using namespace filesystem;
 
 namespace peer_to_peer
 {
@@ -52,5 +54,28 @@ namespace peer_to_peer
         delete t;
         t = nullptr;
         guardian.unlock();
+    }
+
+    ///
+    bool try_exists_or_create_directory(const string& directory)
+    {
+        if(exists(directory))
+        {
+            if(!is_directory(directory))
+            {
+                _debug_print("An entry for '"+ directory +"' exists, but it is not a directory.");
+                return false;
+            }
+        }
+        else {
+            _debug_print("'" + directory + "' does not exist. Attempting to create it...");
+            if(!create_directory(directory))
+            {
+                _debug_print("Failed to create directory.");
+                return false;
+            }
+        }
+
+        return true;
     }
 }

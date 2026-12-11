@@ -228,5 +228,5 @@ namespace peer_to_peer
     bool peer_identity::operator<(const peer_identity& other_id) const
     {
         return this -> as_packed() < other_id.as_packed();
-    }
+    }    
 }

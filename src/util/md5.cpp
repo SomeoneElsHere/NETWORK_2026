@@ -1,4 +1,4 @@
-#include "libmd/md5.h"
+#include "md5.h"
 #include "md5.hpp"
 
 // C++ Standard Library

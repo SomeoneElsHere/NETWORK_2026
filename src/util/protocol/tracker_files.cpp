@@ -1,7 +1,6 @@
 #include "tracker_files.hpp"
 
 #include "util/core.hpp"
-#include "util/networking/misc.hpp"
 #include "util/md5.hpp"
 #include "util/strings.hpp"
 
@@ -512,9 +511,8 @@ namespace peer_to_peer
     string TrackerFile::get_tracker_filename(optional<string> shared_directory)
     {
         string result = this -> filename + FILE_EXTENSION;
-        if(shared_directory.has_value() && !shared_directory -> empty())
-            result = shared_directory.value() + "/" + result;
-        return result;
+        return shared_directory.has_value() ? concat_directory(shared_directory.value(), result)
+                                            : result;
     }
 
     ///

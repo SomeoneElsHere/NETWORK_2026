@@ -42,4 +42,11 @@ namespace peer_to_peer
      * @param t The pointer at which the thread to join and then delete is stored.
      */
     void wait_and_dispose_thread(thread*& t);
+
+    /**
+     * Checks if a directory exists. If it doesn't, attempts to create it.
+     * @param directory The directory to ensure exists
+     * @return false if the directory does not exist and could not be created (or if a regular file with the directory's name existed); otherwise, true
+     */
+    bool try_exists_or_create_directory(const string& directory);
 }

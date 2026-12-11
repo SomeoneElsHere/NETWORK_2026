@@ -2,7 +2,7 @@
 
 #include <cerrno>
 #include <cstdint>
-#include <optional>
+#include <mutex>
 #include <string>
 
 #include <sys/socket.h>
@@ -252,4 +252,41 @@ namespace peer_to_peer
              */
             bool operator<(const peer_identity& other_id) const;
     };
+    
+    /**
+     * Checks if a referenced pointer to a given type actually points to something.
+     * If it does, deletes the object and changes the referenced pointer to nullptr.
+     * @tparam T The type of the pointer
+     * @param target A reference to the pointer to check and potentially delete the contents of
+     */
+    template <typename T> void checked_delete(T*& target)
+    {
+        mutex antirc_lock;
+        antirc_lock.lock();
+        if(target != nullptr)
+        {
+            delete target;
+            target = nullptr;
+        }
+        antirc_lock.unlock();
+    }
+
+    // https://stackoverflow.com/questions/10007986/c-pass-an-array-by-reference
+    /**
+     * Checks if a referenced pointer of a given type actually points to something.
+     * If it does, deletes it (as an array) and changes the pointer to nullptr.
+     * @tparam T The type of the object contained in the array
+     * @param target A reference to the pointer (which is an array) to check and potentially delete
+     */
+    template <typename T> void checked_array_delete(T*& target_array)
+    {
+        mutex antirc_lock;
+        antirc_lock.lock();
+        if(target_array != nullptr)
+        {
+            delete[] target_array;
+            target_array = nullptr;
+        }
+        antirc_lock.unlock();
+    }
 }

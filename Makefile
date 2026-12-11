@@ -1,4 +1,4 @@
-include MF_global.mk
+include make/global.mk
 
 TRACKER := $(DIR_BUILD)/tracker/tracker
 PEER := $(DIR_BUILD)/peer/peer
@@ -12,32 +12,54 @@ TRACKER_FILES := $(patsubst $(DIR_COPY)/tracker/%,$(DIR_BUILD)/tracker/%,$(wildc
 .PHONY: default
 default: copy_tracker_demo copy_peer_demo
 
-.PHONY: copy_tracker_demo
-copy_tracker_demo: $(TRACKER)
-	cp $(TRACKER) -t .
-	cp -r $(wildcard $(DIR_COPY)/tracker/*) -t .
-
-.PHONY: copy_peer_demo
-copy_peer_demo: $(PEER)
-	mkdir -p peer1
-	mkdir -p peer2
-	mkdir -p peer3
-
-	cp -r $(PEER) -t ./peer1
-	cp -r $(wildcard $(DIR_COPY)/peer/*) -t ./peer1
-	cp -r ./peer1/* -t ./peer2
-	cp -r ./peer1/* -t ./peer3
-
 # -- Default clean target --
 # --------------------------
 .PHONY: clean
-clean: clean_all
-	rm -f ./tracker
-	rm -rf $(patsubst $(DIR_COPY)/tracker/%,./%,$(wildcard $(DIR_COPY)/tracker/*))
+clean: clean_all clean_tracker_demo clean_peer_demo
 
+# -- Tracker demonstration targets --
+# -----------------------------------
+COPIED_TRACKER_FILES = $(TRACKER_FILES:$(DIR_BUILD)/tracker/%=./%)
+
+.PHONY: copy_tracker_demo
+copy_tracker_demo: ./tracker $(COPIED_TRACKER_FILES)
+
+./tracker: $(TRACKER)
+	cp $(TRACKER) -t .
+
+$(COPIED_TRACKER_FILES): ./%: $(DIR_BUILD)/tracker/%
+	cp -rf $< $@
+
+.PHONY: clean_tracker_demo
+clean_tracker_demo:
+	rm -f ./tracker
+	rm -rf $(COPIED_TRACKER_FILES)
+
+# -- Peer demonstration targets --
+# --------------------------------
+COPIED_PEER_FILES = $(PEER_FILES:$(DIR_BUILD)/peer/%=./peer1/%) ./peer1/peer
+PEER_COUNT ?= 1
+
+.PHONY: copy_peer_demo
+copy_peer_demo: $(COPIED_PEER_FILES)
+
+$(COPIED_PEER_FILES): ./peer1/%: $(DIR_BUILD)/peer/% | ./peer1
+	rm -rf ./peer1/*
+	cp -rf $< ./peer1
+
+ifneq ($(PEER_COUNT),1)
+	make/peer_copy.sh "$(MAKE) copy" $(PEER_COUNT)
+endif
+
+./peer1:
+	mkdir $@
+
+.PHONY: clean_peer_demo
+clean_peer_demo:
+ifneq ($(PEER_COUNT),1)
+	make/peer_copy.sh "$(MAKE) clean" $(PEER_COUNT)
+endif
 	rm -rf ./peer1
-	rm -rf ./peer2
-	rm -rf ./peer3
 
 # -- Build Targets --
 # -------------------
@@ -45,21 +67,21 @@ clean: clean_all
 build_all: build_tracker build_peer
 #	Nothing else to do here.
 
-$(TRACKER): build_tracker
+$(TRACKER_FILES) $(TRACKER): build_tracker
 
 .PHONY: build_tracker
 build_tracker:
-	$(MAKE) -f MF_tracker.mk build
+	$(MAKE) -f make/tracker.mk build
 
-$(PEER): build_peer
+$(PEER_FILES) $(PEER): build_peer
 
 .PHONY: build_peer
 build_peer:
-	$(MAKE) -f MF_peer.mk build
+	$(MAKE) -f make/peer.mk build
 
 .PHONY: build_testing
 build_testing:
-	$(MAKE) -f MF_testing.mk build DEBUG="true"
+	$(MAKE) -f make/testing.mk build DEBUG="true"
 
 # -- Build Debug Targets --
 # -------------------------
@@ -69,11 +91,11 @@ build_all_debug: build_tracker_debug build_peer_debug
 
 .PHONY: build_tracker_debug
 build_tracker_debug:
-	$(MAKE) -f MF_tracker.mk build DEBUG="true"
+	$(MAKE) -f make/tracker.mk build DEBUG="true"
 
 .PHONY: build_peer_debug
 build_peer_debug:
-	$(MAKE) -f MF_peer.mk build DEBUG="true"
+	$(MAKE) -f make/peer.mk build DEBUG="true"
 
 # -- Clean Targets --
 # -------------------
@@ -83,15 +105,15 @@ clean_all: clean_tracker clean_peer
 	
 .PHONY: clean_tracker
 clean_tracker:
-	$(MAKE) -f MF_tracker.mk clean
+	$(MAKE) -f make/tracker.mk clean
 	
 .PHONY: clean_peer
 clean_peer:
-	$(MAKE) -f MF_peer.mk clean
+	$(MAKE) -f make/peer.mk clean
 
 .PHONY: clean_testing
 clean_testing:
-	$(MAKE) -f MF_testing.mk clean
+	$(MAKE) -f make/testing.mk clean
 
 # -- Run Targets --
 # -----------------

@@ -1,0 +1,2 @@
+When referencing makefiles in this folder, pretend they are actually located in the top level directory.
+This is because Makefile does not handle "include" statements in Makefiles in a subdirectory as being relative to that directory.
