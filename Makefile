@@ -38,7 +38,7 @@ clean_tracker_demo:
 # -- Peer demonstration targets --
 # --------------------------------
 COPIED_PEER_FILES = $(PEER_FILES:$(DIR_BUILD)/peer/%=./peer1/%) ./peer1/peer
-PEER_COUNT ?= 1
+PEER_COUNT ?= 13
 
 .PHONY: copy_peer_demo
 copy_peer_demo: $(PEER) | ./peer1
