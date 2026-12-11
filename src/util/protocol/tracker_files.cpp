@@ -19,7 +19,7 @@ using namespace std::filesystem;
 
 namespace peer_to_peer
 {
-    /* Adapted from Jankatay's "trackerfile.hpp" */
+    /* Adapted from Baran's "trackerfile.hpp" */
 
     ///
     list<string> list_trackers(const string& target_folder)

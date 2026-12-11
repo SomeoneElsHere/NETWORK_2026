@@ -32,7 +32,7 @@ namespace peer_to_peer
         return full_fname;
     }
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     ///
     bool str_to_args(const string& str, vector<string>& arguments)

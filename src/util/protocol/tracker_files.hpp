@@ -31,7 +31,7 @@ namespace peer_to_peer
         time_t time_stamp;
     };
 
-    /* Adapted from Jankatay's "files.hpp" */
+    /* Adapted from Baran's "files.hpp" */
 
     /**
      * Go through and make a list of all the trackers inside a folder

@@ -19,7 +19,7 @@ namespace peer_to_peer
     size_t file_segment_info::total_bytes() const { return this -> end_byte - this -> start_byte; }
 
     ///
-    file_segment_position::file_segment_position(const file_segment_info& info, size_t& current_byte) :
+    file_segment_position::file_segment_position(const file_segment_info info, size_t& current_byte) :
         info(info),
         current_byte(current_byte)
     {}
@@ -125,41 +125,6 @@ namespace peer_to_peer
                                                 : ssize_t(-1);
         return success;
     }
-
-    /////
-    //bool try_send_chunk(istream& from_fstr, int to_sockfd, char chunk_buffer[], size_t chunk_size, size_t* out_sent_bytes, int* error_code)
-    //{
-    //    if(!from_fstr.good())
-    //        return false;
-//
-    //    from_fstr.read(chunk_buffer, chunk_size);
-    //    size_t sent_bytes = send(to_sockfd, chunk_buffer, chunk_size, 0);
-    //    if(fails_with_errno(sent_bytes == -1, error_code))
-    //        return false;
-//
-    //    if(out_sent_bytes != nullptr)
-    //        *out_sent_bytes = sent_bytes;
-    //    return true;
-    //}
-//
-    /////
-    //bool try_receive_chunk(int from_sockfd, ostream& to_fstr, char chunk_buffer[], size_t chunk_size, size_t* out_received_bytes, int* error_code)
-    //{
-    //    if(!to_fstr.good())
-    //        return false;
-//
-    //    size_t received_bytes = recv(from_sockfd, chunk_buffer, chunk_size, 0);
-    //    
-    //    if(fails_with_errno(received_bytes == -1, error_code))
-    //        return false;
-    //    else
-    //        _debug_print("Received content: " + string(chunk_buffer, received_bytes + 1));
-    //    to_fstr.write(chunk_buffer, received_bytes);
-    //
-    //    if(out_received_bytes != nullptr)
-    //        *out_received_bytes = received_bytes;
-    //    return true;
-    //}
 
     ///
     FileSegment::FileSegment(int from_sockfd, ostream& segment_outfile, size_t start_byte, size_t end_byte) :

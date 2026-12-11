@@ -73,7 +73,7 @@ namespace peer_to_peer
             );
     }
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     ///
     ssize_t send_string(int sockfd, string&& msg) {

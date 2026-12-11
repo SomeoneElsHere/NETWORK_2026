@@ -131,7 +131,7 @@ namespace peer_to_peer
         return typed_op_result<T>{0, value};
     }
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     /**
      * Converts an IP address into a string

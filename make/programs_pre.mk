@@ -1,6 +1,6 @@
 include make/global.mk
 
-# Adapted from Jankatay's Makefile
+# Adapted from Baran's Makefile
 MD_DEPS := #lib/libmd/libmd.a lib/libmd/md5.h
 MD_FLAGS := #-L./lib/libmd/
 MD_LIBS := -lmd

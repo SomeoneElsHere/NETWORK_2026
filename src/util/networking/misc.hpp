@@ -75,7 +75,7 @@ namespace peer_to_peer
      */
     receive_op_result try_receive(int sockfd, char buffer[], size_t buffer_size);
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     /**
      * Converts a C++ string into a C-style string and sends it through a socket

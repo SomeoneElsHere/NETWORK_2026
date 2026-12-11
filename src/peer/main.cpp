@@ -1,6 +1,7 @@
 #include "peer/config.hpp"
 #include "peer/peer.hpp"
 #include "util/core.hpp"
+#include "util/protocol/commands.hpp"
 
 #include <iostream>
 
@@ -63,7 +64,7 @@ int main()
 
         try
         {
-            result = peer.try_send_to_tracker(message, message.length() - 1);
+            result = peer.try_send_to_tracker(encapsulate(message), message.length() + 1);
             if(!result)
                 cout << "Message failed to send. Error code: " << result.error_code << endl;
         }

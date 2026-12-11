@@ -233,7 +233,7 @@ namespace peer_to_peer
         return true;
     }
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     ///
     string encapsulate(const string& msg) {

@@ -141,7 +141,7 @@ namespace peer_to_peer
 
         _debug_print("Attempting to open peer manager listening socket...");
 
-        /* Adapted from SomeoneElsHere's tracker.cpp */
+        /* Adapted from Natalie's tracker.cpp */
 
         addrinfo* addrList = make_connection_list(listen_port); 
 
@@ -191,7 +191,7 @@ namespace peer_to_peer
         _debug_print("Listening for peers...");
         while(!(this -> listen_killswitch.load()))
         {
-            /* Adapted from SomeoneElsHere's tracker.cpp */
+            /* Adapted from Natalie's tracker.cpp */
             this_thread::sleep_for(listen_rate);
 
             // Max peer connection count has been hit, wait until a slot frees up to continue accepting connections

@@ -23,7 +23,7 @@ namespace peer_to_peer
      */
     string concat_directory(const string& directory, const string& filename);
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
     
     /**
      * Splits a string into a vector containing substrings separated by quotation marks, then spaces.

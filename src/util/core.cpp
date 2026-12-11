@@ -44,7 +44,7 @@ namespace peer_to_peer
     ///
     op_result::operator bool() const { return this -> succeeded; }
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     ///
     string ip_addr_str(const sockaddr_in& peer_ipv4)
@@ -67,7 +67,7 @@ namespace peer_to_peer
         if(len == 0)
             return false;
 
-        // Using some ideas from Jankatay's valid_uint method
+        // Using some ideas from Baran's valid_uint method
         char* endptr = nullptr;
         unsigned long uncapped_val = strtoul(buf, &endptr, 10);
         
@@ -103,7 +103,7 @@ namespace peer_to_peer
                 //if(byte_str_len == 0)
                 //    return false;
 
-                // Using some ideas from Jankatay's valid_uint method
+                // Using some ideas from Baran's valid_uint method
                 //char* endptr = nullptr;
                 //unsigned long uncapped_val = strtoul(byte_str_buf, &endptr, 10);
                 //
@@ -139,7 +139,7 @@ namespace peer_to_peer
     ///
     bool peer_identity::try_create_from_strings(const string &ipv4_address_str, const string& port_str, peer_identity *out_peer_id)
     {
-        // Using some ideas from Jankatay's valid_uint method
+        // Using some ideas from Baran's valid_uint method
         char* endptr = nullptr;
         unsigned long uncapped_val = strtoul(port_str.c_str(), &endptr, 10);
 

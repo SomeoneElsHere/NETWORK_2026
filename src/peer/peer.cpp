@@ -67,8 +67,6 @@ namespace peer_to_peer
         receive_op_result str_result;
         int vary_result;
 
-        // TODO: Write struct that tracks command response state so that deferred messages continue where the last one left off
-
         while(state.msg_queue.has_message())
         {
             message = string();
@@ -186,12 +184,14 @@ namespace peer_to_peer
                             {
                                 _debug_print("Begin file assembly!");
 
-                                while(this -> downloader ->peer_manager -> get_worker_count() > 0)
+                                while(this -> downloader -> is_working())
                                 {
                                     this_thread::sleep_for(5ms);
                                 }
                             }
 
+                            // Doesn't work
+                            // this -> downloader -> assemble_file();
                             checked_delete(this -> downloader);
                         }
                     }
@@ -234,11 +234,17 @@ namespace peer_to_peer
                         }
                     }
                     // <REP GET BEGIN>
-                    else if(cmd_inst.arguments[0] == COMMAND_GET && cmd_inst.arguments[1] == "BEGIN")
+                    else if(cmd_inst.arguments[0] == COMMAND_GET)
                     {
-                        state.mode = COMMAND_GET;
-                        state.mode_stepcount = 2;
-                        invalid_command = false;
+                        if(cmd_inst.arguments[1] == "BEGIN")
+                        {
+                            state.mode = COMMAND_GET;
+                            state.mode_stepcount = 2;
+                            invalid_command = false;
+                        }
+                        else if(cmd_inst.arguments[1] == "INVALID") {
+                            cout << cmd_inst.as_string();
+                        }
                     }
                     
                 }
@@ -289,6 +295,7 @@ namespace peer_to_peer
             }
             else
             {
+                _debug_print("Attempting to parse raw string '" + received_str + "'.");
                 pms.msg_queue.parse_raw_string(received_str.c_str(), received_str.length());
             }
 

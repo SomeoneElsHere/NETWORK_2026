@@ -40,7 +40,7 @@ namespace peer_to_peer
     typedef struct file_segment_position
     {
         /// A reference to the start and stop byte of the segment
-        const file_segment_info& info;
+        const file_segment_info info;
 
         /// The current byte number within the full file
         size_t& current_byte;
@@ -50,7 +50,7 @@ namespace peer_to_peer
          * @param info A reference to the file segment information the position will use
          * @param current_byte A reference to the variable storing the current byte number
          */
-        file_segment_position(const file_segment_info& info, size_t& current_byte);
+        file_segment_position(const file_segment_info info, size_t& current_byte);
 
         /**
          * Computes the byte number that marks the end of the current chunk

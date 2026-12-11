@@ -8,7 +8,7 @@ using namespace std::filesystem;
 
 namespace peer_to_peer
 {
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     /**
      * Wrapper function to calculate the MD5 of a file easily

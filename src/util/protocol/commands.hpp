@@ -136,7 +136,7 @@ namespace peer_to_peer
     // */
     //bool command_compare(const string& command_str, const string& command_name, size_t* out_cutoff_index);
 
-    /* Adapted from Jankatay's "util.hpp" */
+    /* Adapted from Baran's "util.hpp" */
 
     /**
      * Encapsulates a string with angled brackets as per protocol.

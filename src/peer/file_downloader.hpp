@@ -151,10 +151,10 @@ namespace peer_to_peer
     {
         private:
             /// The tracker file that determines where this object should obtain each segment
-            TrackerFile& file_info;
+            TrackerFile file_info;
 
-            /// The thread that will wait as segments become fully downloaded, combining them
-            thread* assembly_thread;
+            /// Whether the assembly thread has completed
+            bool assembly_complete;
             
         public:
             /// The shared directory
@@ -166,7 +166,7 @@ namespace peer_to_peer
             /**
              * Creates a new multithreaded file assembler
              */
-            MTFileDownloader(TrackerFile& file_info, const string& shared_directory);
+            MTFileDownloader(TrackerFile file_info, const string& shared_directory);
 
             /**
              * Cleans up the resources used by this file assembler
@@ -190,6 +190,12 @@ namespace peer_to_peer
              * @return true if this file downloader is still performing work; otherwise, false
              */
             bool is_working();
+
+            /**
+             * Assembles the file by searching the shared directory for file segments and combining them
+             * until no more combinations can be made or the file is completed
+             */
+            void assemble_file();
         
         private:
             /**
@@ -199,10 +205,5 @@ namespace peer_to_peer
              * @return A filename that can be used to store the segment
              */
             string get_temp_segment_filename(size_t start_byte, size_t end_byte);
-
-            /**
-             * Thread function for waiting for file segments to be downloaded so that they may be assembled
-             */
-            void assemble_file();
     };
 }

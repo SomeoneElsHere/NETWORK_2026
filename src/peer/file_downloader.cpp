@@ -16,6 +16,8 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <unistd.h>
 
 using namespace std;
 using namespace filesystem;
@@ -87,22 +89,37 @@ namespace peer_to_peer
         segment_info(segment_info),
         segment_position(this -> segment_info, this -> current_byte)
     {
-        this -> try_set_fstream(0, this -> segment_position.get_chunk_end());
+        
     }
 
     ///
     FileSegmentWorker::~FileSegmentWorker()
     {
-        if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+        if(this -> is_open())
+        {
             this -> segment_state.fstr -> close();
+            delete this -> segment_state.fstr;
+        }
     }
 
     ///
-    bool FileSegmentWorker::is_open() { _debug_print("Testing for file stream opening..."); return this -> segment_state.fstr -> is_open(); }
+    bool FileSegmentWorker::is_open() {
+        _debug_print("File stream exists? " + string(this -> segment_state.fstr != nullptr ? "yes" : "no"));
+        if(this -> segment_state.fstr != nullptr)
+        {
+            _debug_print("File stream is good? " + string(this -> segment_state.fstr->good() ? "yes" : "no"));
+            _debug_print("File stream is open? " + string(this -> segment_state.fstr->is_open() ? "yes" : "no"));
+        }
+        return this -> segment_state.fstr != nullptr && 
+                this -> segment_state.fstr -> good() &&
+                this -> segment_state.fstr -> is_open(); 
+    }
 
     ///
     bool FileSegmentWorker::init_worker()
     { 
+        
+        this -> try_set_fstream(0, this -> segment_position.get_chunk_end());
         if(!this -> is_open())
         {
             return false;
@@ -132,18 +149,21 @@ namespace peer_to_peer
 
         if(!this -> segment_state.try_write_chunk(this -> last_bytes))
         {
+            _debug_print("Failed to write chunk.");
             this -> shutdown_reason = worker_shutdown_reason::SELF_FINISHED_BAD;
             return false;
         }
 
         if(!this -> segment_position.try_move_one_chunk())
         {
+            _debug_print("Failed to move one chunk.");
             this -> shutdown_reason = worker_shutdown_reason::SELF_FINISHED_GOOD;
             return false;
         }
 
         if(!this -> try_set_fstream(this -> segment_position.current_byte, this -> segment_position.get_chunk_end()))
         {
+            _debug_print("Failed to open filestream for chunk.");
             this -> shutdown_reason = worker_shutdown_reason::SELF_FINISHED_BAD;
             return false;
         }
@@ -154,7 +174,7 @@ namespace peer_to_peer
     ///
     void FileSegmentWorker::handle_shutdown()
     {
-        if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+        if(this -> is_open())
             this -> segment_state.fstr -> close();
 
         if(exists(this -> segment_filename))
@@ -180,7 +200,7 @@ namespace peer_to_peer
 
         if(this -> shutdown_reason != worker_shutdown_reason::SELF_FINISHED_GOOD)
         {
-            if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+            if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> good())
                 this -> segment_state.fstr -> close();
 
             // Delete segment since it is not completed
@@ -223,16 +243,21 @@ namespace peer_to_peer
             end_byte
         }, this -> get_manager() -> owner -> shared_directory);
 
-        ofstream new_fstr(fname);
-        if(!new_fstr.is_open())
+        ofstream* new_fstr = new ofstream(fname);
+        if(!new_fstr -> is_open())
         {
             // Oh no
+            _debug_print("Could not open " + fname + " for writing.");
             return false;
         }
 
-        if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> is_open())
+        if(this -> segment_state.fstr != nullptr && this -> segment_state.fstr -> good() && this -> segment_state.fstr -> is_open())
+        {
             this -> segment_state.fstr -> close();
-        this -> segment_state.fstr = &new_fstr;
+            delete this -> segment_state.fstr;
+        }
+
+        this -> segment_state.fstr = new_fstr;
         return true;
     }
 
@@ -258,8 +283,9 @@ namespace peer_to_peer
     }
 
     ///
-    MTFileDownloader::MTFileDownloader(TrackerFile& file_info, const string& shared_directory) :
+    MTFileDownloader::MTFileDownloader(TrackerFile file_info, const string& shared_directory) :
         file_info(file_info),
+        assembly_complete(true),
         shared_directory(shared_directory),
         peer_manager(nullptr)
     {}
@@ -268,7 +294,6 @@ namespace peer_to_peer
     MTFileDownloader::~MTFileDownloader()
     {
         checked_delete(this -> peer_manager);
-        wait_and_dispose_thread(this -> assembly_thread);
     }
 
     /**
@@ -289,9 +314,6 @@ namespace peer_to_peer
     ///
     bool MTFileDownloader::start_download()
     {
-        if(this -> assembly_thread != nullptr)
-            return true;
-
         if(this -> is_file_finished())
             return false;
 
@@ -363,11 +385,6 @@ namespace peer_to_peer
             }
         }
 
-        // -- End peer selection algorithm --
-
-        this -> assembly_thread = new thread(&MTFileDownloader::assemble_file, this);
-        this -> assembly_thread -> detach();
-
         return true;
     }
 
@@ -401,14 +418,21 @@ namespace peer_to_peer
         if(pos.get_chunk_end() > segment_end)
             read_size = segment_end - (pos.current_byte + write_start_at);
 
-        in_str.read(buffer + write_start_at, read_size);
-        if(in_str.bad())
-            return false;
+        if(write_start_at + read_size <= MAX_CHUNK_SIZE)
+        {
+            in_str.read(buffer + write_start_at, read_size);
+            if(in_str.bad())
+                return false;
 
-        out_str.write(buffer, pos.get_chunk_size());
-        out_str.seekp(-((ssize_t)pos.get_chunk_size())); // Reset position so that other factor segments may write in the same chunk
-        if(out_str.bad())
-            return false;
+            auto pos2 = out_str.tellp();
+            out_str.write(buffer, read_size);
+            pos2 = out_str.tellp();
+            out_str.seekp(pos.current_byte); // Reset position so that other factor segments may write in the same chunk
+            pos2 = out_str.tellp();
+            
+            if(out_str.bad())
+                return false;
+        }
 
         return true;
     }
@@ -418,8 +442,15 @@ namespace peer_to_peer
     {
         vector<pair<size_t, size_t>> segments_found;
         bool segment_changed = true;
+        assembly_complete = false;
 
-        while(this -> peer_manager -> get_worker_count() > 0 && segment_changed)
+        while((this -> peer_manager != nullptr && this -> peer_manager -> get_worker_count() > 0))
+        {
+            // Wait for segments to finish downloading...
+            this_thread::sleep_for(5ms);
+        }
+
+        while(segment_changed)
         {
             this_thread::sleep_for(1ms);
             segments_found.clear();
@@ -448,6 +479,7 @@ namespace peer_to_peer
                     else if(c == '_')
                     {
                         char* endptr = NULL;
+                        errno = 0;
                         size_t byte_val = strtoul(byte_str_buffer.c_str(), &endptr, 10);
                         if(errno != 0)
                             goto next_file;
@@ -459,6 +491,8 @@ namespace peer_to_peer
                         }
                         else
                             end_byte = byte_val;
+
+                        byte_str_buffer = "";
                     }
                 }
 
@@ -486,7 +520,7 @@ namespace peer_to_peer
                     string segment_b_fname = get_temp_segment_filename(segment_b.first, segment_b.second);
                     
                     // Gap exists between two segments; cannot combine at this time
-                    if(segment_a.second < segment_b.first && segment_b.second < segment_a.first)
+                    if(segment_a.second < segment_b.first || segment_b.second < segment_a.first)
                         continue;
 
                     pair<size_t, size_t> combined_segment(min(segment_a.first, segment_b.first), max(segment_a.first, segment_b.second));
@@ -507,86 +541,117 @@ namespace peer_to_peer
 
                     string combined_segment_fname = get_temp_segment_filename(combined_segment.first, combined_segment.second);
 
+                    _debug_print("Attempting combination of '" + segment_a_fname + "' and '" + segment_b_fname + "' into '" + combined_segment_fname + "'...");
+
                     // Start over
                     if(exists(combined_segment_fname))
                         remove(combined_segment_fname);
 
-                    ofstream combined_segment_str(combined_segment_fname);
-                    ifstream segment_a_str(segment_a_fname);
-                    ifstream segment_b_str(segment_a_fname);
+                    char cwd_buffer[MAX_MESSAGE_BUFFER_SIZE];
+                    getcwd(cwd_buffer, MAX_MESSAGE_BUFFER_SIZE);
+                    string combine_command = string(cwd_buffer, MAX_MESSAGE_BUFFER_SIZE) + "cat " + segment_a_fname + " " + segment_b_fname + " > " + combined_segment_fname;
 
-                    if(combined_segment_str.is_open() && segment_a_str.is_open() && segment_b_str.is_open())
+                    // Only delete old segment files if everything went right
+                    // Baran suggested this hack since my original code wouldn't work correctly
+                    if(system(combine_command.c_str()) == 0)
                     {
-                        char hold_buffer[MAX_CHUNK_SIZE];
-                        size_t current_byte;
-                        file_segment_position pos(file_segment_info{
-                            string(),
-                            combined_segment.first,
-                            combined_segment.second
-                        }, current_byte);
-                        current_byte = pos.info.start_byte;
-
-                        bool good = true;
-                        do
-                        {
-                            good = transfer_chunk(
-                                hold_buffer,
-                                segment_a_str,
-                                combined_segment_str,
-                                pos,
-                                segment_a.first,
-                                segment_a.second
-                            );
-
-                            if(!good)
-                                break;
-
-                            good = transfer_chunk(
-                                hold_buffer,
-                                segment_b_str,
-                                combined_segment_str,
-                                pos,
-                                segment_b.first,
-                                segment_b.second
-                            );
-
-                            if(!good)
-                                break;
-
-                            combined_segment_str.seekp(pos.get_chunk_size());
-                        }
-                        while (pos.try_move_one_chunk());
+                        this_thread::sleep_for(10ms);
+                        remove(segment_a_fname);
+                        remove(segment_b_fname);
                         
-                        segment_a_str.close();
-                        segment_b_str.close();
-
-                        // Only delete old segment files if everything went right
-                        if(good)
-                        {
-                            segment_changed = good;
-                        }
+                        _debug_print("Successfully created combined segment '" + combined_segment_fname + "'.");
+                        segment_changed = true;
+                        break;
+                    }
+                    else {
+                        _debug_print("Failed to create combined segment '" + combined_segment_fname + "'.");
                     }
 
-                    if(combined_segment_str.is_open())
-                        combined_segment_str.close();
+                    //ofstream combined_segment_str(combined_segment_fname);
+                    //ifstream segment_a_str(segment_a_fname);
+                    //ifstream segment_b_str(segment_a_fname);
+//
+                    //if(combined_segment_str.is_open() && segment_a_str.is_open() && segment_b_str.is_open())
+                    //{
+                    //    char hold_buffer[MAX_CHUNK_SIZE];
+                    //    size_t current_byte;
+                    //    file_segment_position pos(file_segment_info{
+                    //        string(),
+                    //        combined_segment.first,
+                    //        combined_segment.second
+                    //    }, current_byte);
+                    //    current_byte = pos.info.start_byte;
+//
+                    //    bool good = true;
+                    //    do
+                    //    {
+                    //        combined_segment_str.seekp(pos.current_byte);
+                    //        fill_n(hold_buffer, MAX_CHUNK_SIZE, '\0');
+                    //        if(current_byte < segment_a.second && (
+                    //            (current_byte >= segment_a.first && segment_a.first < MAX_CHUNK_SIZE) ||
+                    //            (current_byte >= segment_a.first - MAX_CHUNK_SIZE)
+                    //        ))
+                    //        {
+                    //            good = transfer_chunk(
+                    //                hold_buffer,
+                    //                segment_a_str,
+                    //                combined_segment_str,
+                    //                pos,
+                    //                segment_a.first,
+                    //                segment_a.second
+                    //            );
+//
+                    //            if(!good)
+                    //                break;
+                    //        }
+                    //        if(current_byte < segment_b.second && (
+                    //            (current_byte >= segment_b.first && segment_b.first < MAX_CHUNK_SIZE) ||
+                    //            (current_byte >= segment_b.first - MAX_CHUNK_SIZE)
+                    //        ))
+                    //        {
+                    //            good = transfer_chunk(
+                    //                hold_buffer,
+                    //                segment_b_str,
+                    //                combined_segment_str,
+                    //                pos,
+                    //                segment_b.first,
+                    //                segment_b.second
+                    //            );
+//
+                    //            if(!good)
+                    //                break;
+                    //        }
+//
+                    //        auto pos2 = combined_segment_str.tellp();
+                    //        pos2 = combined_segment_str.tellp();
+                    //    }
+                    //    while (pos.try_move_one_chunk());
+                    //    
+                    //    segment_a_str.close();
+                    //    segment_b_str.close();
 
-                    if(segment_a_str.is_open())
-                        segment_a_str.close();
+                        
+                    //}
+                    //else {
+                    //    _debug_print("Could not open one of the filestreams for writing...");
+                    //}
 
-                    if(segment_b_str.is_open())
-                        segment_b_str.close();
+                    //if(combined_segment_str.is_open())
+                    //    combined_segment_str.close();
+//
+                    //if(segment_a_str.is_open())
+                    //    segment_a_str.close();
+//
+                    //if(segment_b_str.is_open())
+                    //    segment_b_str.close();
                     
                     continue;
                 }
             }
-
-            for(pair<size_t, size_t> segment_range : segments_found)
-            {
-                _debug_print("Found segment: " + to_string(segment_range.first) + "-" + to_string(segment_range.second));
-            }
         }
 
         checked_delete(this -> peer_manager);
+        assembly_complete = true;
     }
 
     ///
@@ -608,9 +673,10 @@ namespace peer_to_peer
     {
         if(this -> peer_manager != nullptr)
         {
-            return this -> peer_manager -> get_worker_count() > 0;
+            if(this -> peer_manager -> get_worker_count() > 0)
+                return true;
         }
 
-        return false;
+        return !this -> assembly_complete;
     }
 }

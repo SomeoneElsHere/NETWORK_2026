@@ -486,7 +486,7 @@ flycheck_*.el
 # undo-tree
 *.~undo-tree~
 
-## ccls gitignore, reference https://github.com/Jankatay/serial-experiments/blob/main/.gitignore
+## ccls gitignore, reference https://github.com/Baran/serial-experiments/blob/main/.gitignore
 ## note: reference project relies on build-EAR, which is why it ignores compile_commands.json
 ##       this project does not have to worry about that. That file is normally fine to include.
 *.ccls-cache

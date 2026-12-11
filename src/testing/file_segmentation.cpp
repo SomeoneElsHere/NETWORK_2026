@@ -118,7 +118,7 @@ namespace testing
 
 // No try-finally, no easy gotos, so this is what I'm left with.
 #define CLOSE_FSTR if(fstr.is_open()) fstr.close();
-#define CLOSE_TOFSTR if(to_fstr.is_open()) to_fstr.close();
+#define CLOSE_TOFSTR if(to_fstr -> is_open()) {to_fstr -> close(); delete to_fstr;}
 #define CLOSE_RECEIVER_FD if(receiver_sockfd != -1) shutdown(receiver_sockfd, SHUT_RDWR); receiver_sockfd = -1;
 #define CLOSE_SENDER_FD if(sender_sockfd != -1) shutdown(sender_sockfd, SHUT_RDWR); sender_sockfd = -1;
 #define CLOSE_LISTEN_FD if(sockfd != -1) close(sockfd); sockfd = -1;
@@ -272,8 +272,8 @@ namespace testing
         STEP_END
 
         // -- Start FileReceiver usage
-        ofstream to_fstr(filename);
-        STEP_BEGIN(to_fstr.is_open())
+        ofstream* to_fstr = new ofstream(filename);
+        STEP_BEGIN(to_fstr -> is_open())
             cout << "Failed to open destination file." << endl;
             CLOSE_SENDER_FD
             CLOSE_FSTR

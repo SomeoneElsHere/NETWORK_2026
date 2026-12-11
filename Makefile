@@ -41,11 +41,9 @@ COPIED_PEER_FILES = $(PEER_FILES:$(DIR_BUILD)/peer/%=./peer1/%) ./peer1/peer
 PEER_COUNT ?= 1
 
 .PHONY: copy_peer_demo
-copy_peer_demo: $(COPIED_PEER_FILES)
-
-$(COPIED_PEER_FILES): ./peer1/%: $(DIR_BUILD)/peer/% | ./peer1
+copy_peer_demo: $(PEER) | ./peer1
 	rm -rf ./peer1/*
-	cp -rf $< ./peer1
+	cp -rf $(DIR_BUILD)/peer/peer $(wildcard $(DIR_COPY)/peer/*) ./peer1
 
 ifneq ($(PEER_COUNT),1)
 	make/peer_copy.sh "$(MAKE) copy" $(PEER_COUNT)

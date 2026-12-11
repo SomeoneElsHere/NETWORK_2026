@@ -234,7 +234,7 @@ namespace peer_to_peer
     void TrackerWorker::handle_create_tracker(const vector<string>& ct_args)
     {
         vector<string> args = ct_args;
-        /* Adapted from Jankatay's proc_create function in worker.hpp */
+        /* Adapted from Baran's proc_create function in worker.hpp */
 
         // get args
         if(args.size() == 5) args.emplace(args.begin() + 2, string(""));
@@ -258,7 +258,7 @@ namespace peer_to_peer
         {
             bool success = false;
 
-            /* Jankatay came up with the idea to use a mutex here */
+            /* Baran came up with the idea to use a mutex here */
             mutex guardian;
             guardian.lock();
 
@@ -283,7 +283,7 @@ namespace peer_to_peer
     ///
     void TrackerWorker::handle_update_tracker(const vector<string>& ut_args)
     {
-        /* Adapted from Jankatay's proc_update function in worker.hpp */
+        /* Adapted from Baran's proc_update function in worker.hpp */
 
         // sanitize
         if(ut_args.size() != 5) { // missing arguments
